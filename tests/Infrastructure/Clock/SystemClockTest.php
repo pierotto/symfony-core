@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Clock;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Clock;
 
 use Carbon\CarbonImmutable;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Pierotto\SymfonyCore\Clock\Clock;
-use Pierotto\SymfonyCore\Clock\DateInfo;
+use Pierotto\SymfonyCore\Domain\Clock\DateInfo;
+use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 
-final class ClockTest extends TestCase
+final class SystemClockTest extends TestCase
 {
     use ClockSensitiveTrait;
 
@@ -34,7 +34,7 @@ final class ClockTest extends TestCase
 
     public function testNowIsPlainAndInTheDefaultTimezone(): void
     {
-        $now = (new Clock(new MockClock('2027-03-10 12:00:00 UTC')))->now();
+        $now = (new SystemClock(new MockClock('2027-03-10 12:00:00 UTC')))->now();
 
         self::assertSame(\DateTimeImmutable::class, $now::class);
         self::assertSame('2027-03-10 13:00:00 Europe/Prague', $now->format('Y-m-d H:i:s e'));
@@ -44,7 +44,7 @@ final class ClockTest extends TestCase
     {
         self::mockTime('2027-01-01 08:00');
 
-        self::assertSame('2027-01-01 08:00', (new Clock())->now()->format('Y-m-d H:i'));
+        self::assertSame('2027-01-01 08:00', (new SystemClock())->now()->format('Y-m-d H:i'));
     }
 
     #[DataProvider('texts')]
@@ -185,9 +185,9 @@ final class ClockTest extends TestCase
         self::assertSame(['2027-03-27', '2027-03-28', '2027-03-29'], \array_map($clock->toDateString(...), $dates));
     }
 
-    private function clock(): Clock
+    private function clock(): SystemClock
     {
-        return new Clock(new MockClock(self::NOW, 'Europe/Prague'));
+        return new SystemClock(new MockClock(self::NOW, 'Europe/Prague'));
     }
 
     private function assertSameMoment(\DateTimeInterface $expected, \DateTimeImmutable $actual): void

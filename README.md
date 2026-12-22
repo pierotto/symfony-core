@@ -15,9 +15,11 @@ composer require pierotto/symfony-core
 
 Without Symfony Flex, add `Pierotto\SymfonyCore\SymfonyCoreBundle` to `config/bundles.php`.
 
+`Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. `Infrastructure` holds the implementations to extend.
+
 ## Clock
 
-Inject `Pierotto\SymfonyCore\Clock\ClockInterface`. It extends the PSR-20 clock and always returns a plain `\DateTimeImmutable`:
+Inject `Pierotto\SymfonyCore\Domain\Clock\ClockInterface`. It extends the PSR-20 clock and always returns a plain `\DateTimeImmutable`:
 
 ```php
 $expiresAt = $this->clock->addDays($this->clock->now(), 14);
@@ -36,13 +38,13 @@ self::mockTime('2027-03-01 08:00');
 An application that needs more operations extends both the interface and the class:
 
 ```php
-interface ClockInterface extends \Pierotto\SymfonyCore\Clock\ClockInterface
+interface ClockInterface extends \Pierotto\SymfonyCore\Domain\Clock\ClockInterface
 {
     public function nextWorkday(\DateTimeImmutable $dateTime): \DateTimeImmutable;
 }
 
 #[AsAlias(ClockInterface::class)]
-class AppClock extends \Pierotto\SymfonyCore\Clock\Clock implements ClockInterface
+class AppClock extends \Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock implements ClockInterface
 {
     // …
 }
@@ -84,5 +86,5 @@ With API Platform, map the exception to a status code:
 ```yaml
 api_platform:
     exception_to_status:
-        Pierotto\SymfonyCore\Repository\EntityNotFoundException: 404
+        Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException: 404
 ```

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Repository\Fixture;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture;
 
 use Doctrine\Persistence\ManagerRegistry;
-use Pierotto\SymfonyCore\Repository\AbstractGenericRepository;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Repository\AbstractGenericRepository;
 
 /**
  * @extends AbstractGenericRepository<Article>

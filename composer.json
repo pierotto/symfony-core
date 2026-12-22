@@ -34,12 +34,6 @@
         "symfony/framework-bundle": "^8.1",
         "symfony/uid": "^8.1"
     },
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/pierotto/dev-standards"
-        }
-    ],
     "autoload": {
         "psr-4": {
             "Pierotto\\SymfonyCore\\": "src/"

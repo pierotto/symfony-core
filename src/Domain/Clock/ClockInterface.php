@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Clock;
+namespace Pierotto\SymfonyCore\Domain\Clock;
 
 use Psr\Clock\ClockInterface as PsrClockInterface;
 

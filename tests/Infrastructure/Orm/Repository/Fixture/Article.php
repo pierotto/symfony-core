@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Repository\Fixture;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture;
 
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;

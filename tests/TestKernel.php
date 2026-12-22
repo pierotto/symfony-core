@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore\Tests;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
-use Pierotto\SymfonyCore\Clock\ClockInterface;
+use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\SymfonyCoreBundle;
-use Pierotto\SymfonyCore\Tests\Repository\Fixture\ArticleRepository;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\ArticleRepository;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -36,8 +36,8 @@ final class TestKernel extends Kernel
             'orm' => ['mappings' => ['Test' => [
                 'type' => 'attribute',
                 'is_bundle' => false,
-                'dir' => __DIR__ . '/Repository/Fixture',
-                'prefix' => __NAMESPACE__ . '\\Repository\\Fixture',
+                'dir' => __DIR__ . '/Infrastructure/Orm/Repository/Fixture',
+                'prefix' => __NAMESPACE__ . '\\Infrastructure\\Orm\\Repository\\Fixture',
             ]]],
         ]);
         $container->services()->set('logger', NullLogger::class);
