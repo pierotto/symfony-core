@@ -77,6 +77,7 @@ class OrderRepository extends AbstractGenericRepository implements OrderReposito
 
 - `findOneOrNull(int|string $id)` returns null for an unknown identifier and for a malformed UUID or ULID.
 - `findOne(int|string $id)` throws `EntityNotFoundException` for the same. Its message names neither the class nor the identifier.
+- Both let Doctrine's `ConversionException` through when the row exists but a column holds a value its type cannot read.
 - `findAll()`
 
 Pass an `int` when the key is an integer. MySQL and SQLite read the text `12abc` as 12, so validate such input before it gets here.
