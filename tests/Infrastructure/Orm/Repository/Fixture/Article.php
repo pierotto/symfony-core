@@ -18,6 +18,8 @@ class Article
         public Ulid $id,
         #[ORM\Column(type: Types::STRING)]
         public string $title,
+        #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+        public ?\DateTimeImmutable $publishedAt = null,
     ) {
     }
 }

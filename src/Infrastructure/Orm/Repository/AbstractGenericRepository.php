@@ -22,8 +22,12 @@ abstract class AbstractGenericRepository extends ServiceEntityRepository impleme
     {
         try {
             return $this->find($id);
-        } catch (ConversionException) {
-            // A malformed identifier matches no row.
+        } catch (ConversionException $exception) {
+            // Doctrine throws the same exception for a column of the loaded row.
+            if ($this->isConvertibleIdentifier($id)) {
+                throw $exception;
+            }
+
             return null;
         }
     }
@@ -34,5 +38,26 @@ abstract class AbstractGenericRepository extends ServiceEntityRepository impleme
     public function findOne(int|string $id): object
     {
         return $this->findOneOrNull($id) ?? throw new EntityNotFoundException('Entity not found.');
+    }
+
+    private function isConvertibleIdentifier(int|string $id): bool
+    {
+        $entityManager = $this->getEntityManager();
+        [$params, $types] = $entityManager->getUnitOfWork()
+            ->getEntityPersister($this->getEntityName())
+            ->expandParameters([$this->getClassMetadata()->getSingleIdentifierFieldName() => $id]);
+
+        try {
+            foreach ($params as $index => $param) {
+                $type = $types[$index];
+                if (\is_string($type)) {
+                    $entityManager->getConnection()->convertToDatabaseValue($param, $type);
+                }
+            }
+        } catch (ConversionException) {
+            return false;
+        }
+
+        return true;
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository;
 
+use Doctrine\DBAL\Types\ConversionException;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -13,9 +15,12 @@ use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\Article;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\ArticleRepository;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\Category;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\CategoryRepository;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\Cover;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\CoverRepository;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\Tag;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\TagRepository;
 use Pierotto\SymfonyCore\Tests\TestKernel;
+use Symfony\Bridge\Doctrine\Types\UlidType;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
@@ -118,9 +123,67 @@ final class AbstractGenericRepositoryTest extends KernelTestCase
         yield 'empty' => [''];
     }
 
+    public function testUnreadableRowIsNotReportedAsMissing(): void
+    {
+        $id = $this->insertUnreadableArticle();
+
+        $this->expectException(ConversionException::class);
+        $this->articles->findOneOrNull($id);
+    }
+
+    public function testFindOneDoesNotReportUnreadableRowAsMissing(): void
+    {
+        $id = $this->insertUnreadableArticle();
+
+        $this->expectException(ConversionException::class);
+        $this->articles->findOne($id);
+    }
+
+    public function testManagedEntityIsReturnedWithoutReadingItsRow(): void
+    {
+        $this->entityManager()->getConnection()->executeStatement("UPDATE Article SET publishedAt = 'not-a-date'");
+
+        self::assertSame($this->article, $this->articles->findOneOrNull($this->article->id->toString()));
+    }
+
+    public function testFindsByIdentifierOfAssociation(): void
+    {
+        $entityManager = $this->entityManager();
+        $entityManager->persist(new Cover($this->article));
+        $entityManager->flush();
+        $entityManager->clear();
+
+        $covers = self::getContainer()->get(CoverRepository::class);
+        \assert($covers instanceof CoverRepository);
+
+        self::assertEquals($this->article->id, $covers->findOne($this->article->id->toString())->article->id);
+        self::assertNull($covers->findOneOrNull((new Ulid())->toString()));
+        self::assertNull($covers->findOneOrNull('not-a-uid'));
+    }
+
     public function testBundleProvidesTheClock(): void
     {
         self::assertInstanceOf(SystemClock::class, self::getContainer()->get('test.clock'));
+    }
+
+    private function insertUnreadableArticle(): string
+    {
+        $id = new Ulid();
+        $this->entityManager()->getConnection()->insert(
+            'Article',
+            ['id' => $id, 'title' => 'Unreadable', 'publishedAt' => 'not-a-date'],
+            ['id' => UlidType::NAME, 'title' => Types::STRING, 'publishedAt' => Types::STRING],
+        );
+
+        return $id->toString();
+    }
+
+    private function entityManager(): EntityManagerInterface
+    {
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        \assert($entityManager instanceof EntityManagerInterface);
+
+        return $entityManager;
     }
 
     protected static function getKernelClass(): string
