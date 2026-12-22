@@ -1,0 +1,23 @@
+# symfony-core
+
+Public Symfony bundle with a clock and a generic repository. Behaviour is described in `README.md`: every change of it belongs there too.
+
+## Rules
+
+- The repository is public. Never mention the projects that use the package, their clients or their problems, in code, tests, commits, issues or PRs.
+- Only what at least two applications use the same way belongs here. A single application's operation goes into its own subclass.
+- A new method on an interface breaks its other implementations, so it is a minor version with a note. A changed result of an existing method is a major one.
+- Everything in `Clock` that depends on the current time goes through `now()`, a subclass may override it.
+- Date arithmetic is held against Carbon in the tests, including both changes of summer time.
+
+## Commands
+
+CI runs the tests, PHPStan and the coding standard on every pull request, with the oldest and the newest supported Symfony. Run them locally before opening one; PHP runs in Docker only:
+
+```bash
+docker build -t symfony-core-php .
+docker run --rm -v "$PWD":/app symfony-core-php composer update
+docker run --rm -v "$PWD":/app symfony-core-php composer test
+docker run --rm -v "$PWD":/app symfony-core-php composer phpstan
+docker run --rm -v "$PWD":/app symfony-core-php composer cs-fix
+```

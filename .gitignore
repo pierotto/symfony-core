@@ -1,0 +1,7 @@
+/vendor/
+/var/
+/composer.lock
+/.phpunit.cache/
+/.php-cs-fixer.cache
+/phpstan.neon
+/phpunit.xml

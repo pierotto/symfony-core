@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pierotto\SymfonyCore\Tests;
+
+use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Pierotto\SymfonyCore\Clock\ClockInterface;
+use Pierotto\SymfonyCore\SymfonyCoreBundle;
+use Pierotto\SymfonyCore\Tests\Repository\Fixture\ArticleRepository;
+use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
+use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Kernel;
+
+final class TestKernel extends Kernel
+{
+    use MicroKernelTrait;
+
+    public function registerBundles(): iterable
+    {
+        return [new FrameworkBundle(), new DoctrineBundle(), new SymfonyCoreBundle()];
+    }
+
+    public function getProjectDir(): string
+    {
+        return \dirname(__DIR__);
+    }
+
+    protected function configureContainer(ContainerConfigurator $container): void
+    {
+        $container->extension('framework', ['test' => true, 'secret' => 'test', 'http_method_override' => false]);
+        $container->extension('doctrine', [
+            'dbal' => ['url' => 'sqlite:///:memory:'],
+            'orm' => ['mappings' => ['Test' => [
+                'type' => 'attribute',
+                'is_bundle' => false,
+                'dir' => __DIR__ . '/Repository/Fixture',
+                'prefix' => __NAMESPACE__ . '\\Repository\\Fixture',
+            ]]],
+        ]);
+        $container->services()->set('logger', NullLogger::class);
+        $container->services()->set(ArticleRepository::class)->autowire()->autoconfigure()->public();
+        $container->services()->alias('test.clock', ClockInterface::class)->public();
+    }
+}

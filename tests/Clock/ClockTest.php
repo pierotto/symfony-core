@@ -1,0 +1,198 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pierotto\SymfonyCore\Tests\Clock;
+
+use Carbon\CarbonImmutable;
+use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\Attributes\Before;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Pierotto\SymfonyCore\Clock\Clock;
+use Pierotto\SymfonyCore\Clock\DateInfo;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
+
+final class ClockTest extends TestCase
+{
+    use ClockSensitiveTrait;
+
+    private const string NOW = '2027-03-10 14:25:36.123456';
+
+    #[Before]
+    protected function freezeCarbon(): void
+    {
+        CarbonImmutable::setTestNow(self::NOW);
+    }
+
+    #[After]
+    protected function unfreezeCarbon(): void
+    {
+        CarbonImmutable::setTestNow();
+    }
+
+    public function testNowIsPlainAndInTheDefaultTimezone(): void
+    {
+        $now = (new Clock(new MockClock('2027-03-10 12:00:00 UTC')))->now();
+
+        self::assertSame(\DateTimeImmutable::class, $now::class);
+        self::assertSame('2027-03-10 13:00:00 Europe/Prague', $now->format('Y-m-d H:i:s e'));
+    }
+
+    public function testSymfonyTraitFreezesTheDefaultClock(): void
+    {
+        self::mockTime('2027-01-01 08:00');
+
+        self::assertSame('2027-01-01 08:00', (new Clock())->now()->format('Y-m-d H:i'));
+    }
+
+    #[DataProvider('texts')]
+    public function testParsesTheSameAsCarbon(string $text): void
+    {
+        $this->assertSameMoment(CarbonImmutable::parse($text), $this->clock()->parse($text));
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function texts(): iterable
+    {
+        yield ['2027-05-01'];
+        yield ['2027-05-01 10:20:30'];
+        yield ['2027-05-01T10:20:30+05:00'];
+        yield ['2027-05-01T10:20:30Z'];
+        yield ['now'];
+        yield ['today'];
+        yield ['+1 day'];
+        yield ['tomorrow 08:00'];
+        yield ['first day of next month midnight'];
+        yield ['12:00'];
+        yield ['@1800000000'];
+    }
+
+    public function testParsesNothingAsNull(): void
+    {
+        self::assertNull($this->clock()->parseNullable(null));
+        self::assertNull($this->clock()->parseNullable(''));
+        self::assertSame('2027-05-01', $this->clock()->parseNullable('2027-05-01')?->format('Y-m-d'));
+    }
+
+    public function testMovesTheDateTheSameAsCarbon(): void
+    {
+        // Ends of months, a leap day, midnight and both changes of summer time.
+        $dates = ['2027-01-31 10:00', '2028-02-29 00:00', '2027-12-31 23:59:59', '2027-03-28 01:30', '2027-03-27 02:30', '2027-10-31 01:30', '2027-10-31 02:30', '2027-10-30 02:30', '2027-06-15 12:00 UTC'];
+        $clock = $this->clock();
+
+        foreach ($dates as $text) {
+            $date = new \DateTimeImmutable($text);
+            $carbon = CarbonImmutable::instance($date);
+
+            foreach ([-13, -1, 0, 1, 2, 24, 90] as $amount) {
+                $this->assertSameMoment($carbon->addSeconds($amount), $clock->addSeconds($date, $amount));
+                $this->assertSameMoment($carbon->addMinutes($amount), $clock->addMinutes($date, $amount));
+                $this->assertSameMoment($carbon->subMinutes($amount), $clock->subMinutes($date, $amount));
+                $this->assertSameMoment($carbon->addHours($amount), $clock->addHours($date, $amount));
+                $this->assertSameMoment($carbon->subHours($amount), $clock->subHours($date, $amount));
+                $this->assertSameMoment($carbon->addDays($amount), $clock->addDays($date, $amount));
+                $this->assertSameMoment($carbon->subDays($amount), $clock->subDays($date, $amount));
+                $this->assertSameMoment($carbon->addMonths($amount), $clock->addMonths($date, $amount));
+                $this->assertSameMoment($carbon->subMonths($amount), $clock->subMonths($date, $amount));
+                $this->assertSameMoment($carbon->addYears($amount), $clock->addYears($date, $amount));
+                $this->assertSameMoment($carbon->subYears($amount), $clock->subYears($date, $amount));
+            }
+
+            $this->assertSameMoment($carbon->startOfDay(), $clock->startOfDay($date));
+            $this->assertSameMoment($carbon->endOfDay(), $clock->endOfDay($date));
+            $this->assertSameMoment($carbon->startOfMonth(), $clock->startOfMonth($date));
+            $this->assertSameMoment($carbon->endOfMonth(), $clock->endOfMonth($date));
+            $this->assertSameMoment($carbon->startOfYear(), $clock->startOfYear($date));
+            $this->assertSameMoment($carbon->endOfYear(), $clock->endOfYear($date));
+        }
+    }
+
+    public function testCreatesDates(): void
+    {
+        $clock = $this->clock();
+
+        self::assertSame('2027-05-01 00:00:00.000000', $clock->createDate(2027, 5, 1)->format('Y-m-d H:i:s.u'));
+        self::assertSame('2027-05-01 09:05:00.000000', $clock->createDateTime(2027, 5, 1, 9, 5)->format('Y-m-d H:i:s.u'));
+        self::assertSame('2027-01-15 09:00:00.000000 Europe/Prague', $clock->createFromTimestamp(1800000000)->format('Y-m-d H:i:s.u e'));
+        self::assertSame('2027-05-01 00:00:00', $clock->createFromFormat('j.n.Y', '1.5.2027')->format('Y-m-d H:i:s'));
+        self::assertSame(['2027-03-10', '2027-03-09', '2027-03-11'], [
+            $clock->toDateString($clock->today()),
+            $clock->toDateString($clock->yesterday()),
+            $clock->toDateString($clock->tomorrow()),
+        ]);
+        self::assertSame('2027-03-01 00:00:00.000000', $clock->firstDayOfMonth()->format('Y-m-d H:i:s.u'));
+        self::assertSame('2027-03-31 23:59:59.999999', $clock->lastDayOfMonth()->format('Y-m-d H:i:s.u'));
+    }
+
+    public function testRefusesAValueInAnotherFormat(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->clock()->createFromFormat('Y-m-d', '1.5.2027');
+    }
+
+    public function testComparesDates(): void
+    {
+        $clock = $this->clock();
+        $a = $clock->createDateTime(2027, 3, 10, 8, 0);
+        $b = $clock->createDateTime(2027, 3, 17, 20, 30);
+
+        self::assertTrue($clock->isPast($a));
+        self::assertFalse($clock->isPast($b));
+        self::assertTrue($clock->isFuture($b));
+        self::assertTrue($clock->isToday($a));
+        self::assertFalse($clock->isToday($b));
+        self::assertTrue($clock->isBefore($a, $b));
+        self::assertFalse($clock->isBefore($a, $a));
+        self::assertTrue($clock->isBeforeOrEqual($a, $a));
+        self::assertTrue($clock->isAfter($b, $a));
+        self::assertFalse($clock->isAfter($a, $a));
+        self::assertTrue($clock->isAfterOrEqual($a, $a));
+        self::assertTrue($clock->isBetween($a, $a, $b));
+        self::assertTrue($clock->isBetween($b, $a, $b));
+        self::assertFalse($clock->isBetween($b, $a, $a));
+        self::assertTrue($clock->isSameAs('Y-m', $a, $b));
+        self::assertTrue($clock->isSameDayOfWeek($a, $b));
+        self::assertSame($a, $clock->earliest($b, $a));
+        self::assertSame($b, $clock->latest($b, $a));
+        self::assertSame(7, $clock->diffInDays($b, $a));
+        self::assertSame(-10830.0, $clock->diffInMinutes($b, $a));
+        self::assertSame(180.5, $clock->diffInHours($a, $b));
+    }
+
+    public function testDescribesADate(): void
+    {
+        $clock = $this->clock();
+        $saturday = $clock->createDateTime(2028, 2, 26, 7, 45);
+
+        self::assertEquals(new DateInfo(26, 2, 2028, 29, 6, true), $clock->getDateInfo($saturday));
+        self::assertSame(465, $clock->minutesOfDay($saturday));
+        self::assertSame([1, 1, 2, 5], \array_map(
+            static fn (int $day): int => $clock->weekOfMonth($clock->createDate(2027, 3, $day)),
+            [1, 7, 8, 29],
+        ));
+    }
+
+    public function testListsDatesIncludingBothEnds(): void
+    {
+        $clock = $this->clock();
+        $dates = $clock->datesBetween($clock->createDate(2027, 3, 27), $clock->createDate(2027, 3, 29));
+
+        self::assertSame(['2027-03-27', '2027-03-28', '2027-03-29'], \array_map($clock->toDateString(...), $dates));
+    }
+
+    private function clock(): Clock
+    {
+        return new Clock(new MockClock(self::NOW, 'Europe/Prague'));
+    }
+
+    private function assertSameMoment(\DateTimeInterface $expected, \DateTimeImmutable $actual): void
+    {
+        self::assertSame(\DateTimeImmutable::class, $actual::class);
+        self::assertSame($expected->format('Y-m-d H:i:s.u P'), $actual->format('Y-m-d H:i:s.u P'));
+    }
+}
