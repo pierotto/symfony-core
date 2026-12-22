@@ -9,6 +9,7 @@ use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\SymfonyCoreBundle;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\ArticleRepository;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\CategoryRepository;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\TagRepository;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -44,6 +45,7 @@ final class TestKernel extends Kernel
         $container->services()->set('logger', NullLogger::class);
         $container->services()->set(ArticleRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->set(CategoryRepository::class)->autowire()->autoconfigure()->public();
+        $container->services()->set(TagRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->alias('test.clock', ClockInterface::class)->public();
     }
 }
