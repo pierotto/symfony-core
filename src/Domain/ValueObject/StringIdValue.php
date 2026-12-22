@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Repository;
+namespace Pierotto\SymfonyCore\Domain\ValueObject;
 
 /**
  * An identifier as it arrives from outside, whatever type the entity stores it as.

@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Clock;
+namespace Pierotto\SymfonyCore\Infrastructure\Clock;
 
+use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
+use Pierotto\SymfonyCore\Domain\Clock\DateInfo;
 use Psr\Clock\ClockInterface as PsrClockInterface;
 use Symfony\Component\Clock\Clock as SymfonyClock;
 use Symfony\Component\Clock\DatePoint;
@@ -12,7 +14,7 @@ use Symfony\Component\Clock\DatePoint;
  * Tests freeze it with Symfony's ClockSensitiveTrait. A project may extend it with operations of its
  * own, everything that depends on the current time goes through now().
  */
-class Clock implements ClockInterface
+class SystemClock implements ClockInterface
 {
     public function __construct(
         private readonly PsrClockInterface $clock = new SymfonyClock(),

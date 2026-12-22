@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Repository;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Pierotto\SymfonyCore\Clock\Clock;
-use Pierotto\SymfonyCore\Repository\EntityNotFoundException;
-use Pierotto\SymfonyCore\Repository\StringIdValue;
-use Pierotto\SymfonyCore\Tests\Repository\Fixture\Article;
-use Pierotto\SymfonyCore\Tests\Repository\Fixture\ArticleRepository;
+use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
+use Pierotto\SymfonyCore\Domain\ValueObject\StringIdValue;
+use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\Article;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\ArticleRepository;
 use Pierotto\SymfonyCore\Tests\TestKernel;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
@@ -70,7 +70,7 @@ final class AbstractGenericRepositoryTest extends KernelTestCase
 
     public function testBundleProvidesTheClock(): void
     {
-        self::assertInstanceOf(Clock::class, self::getContainer()->get('test.clock'));
+        self::assertInstanceOf(SystemClock::class, self::getContainer()->get('test.clock'));
     }
 
     protected static function getKernelClass(): string

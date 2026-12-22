@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Repository;
+namespace Pierotto\SymfonyCore\Domain\Repository;
+
+use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
+use Pierotto\SymfonyCore\Domain\ValueObject\StringIdValue;
 
 /**
  * @template T of object
