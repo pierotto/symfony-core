@@ -15,14 +15,14 @@ interface GenericRepositoryInterface
     /**
      * @return T|null
      */
-    public function findOneOrNull(StringIdValue $id): ?object;
+    public function findOneOrNull(int|StringIdValue $id): ?object;
 
     /**
      * @throws EntityNotFoundException
      *
      * @return T
      */
-    public function findOne(StringIdValue $id): object;
+    public function findOne(int|StringIdValue $id): object;
 
     /**
      * @return list<T>

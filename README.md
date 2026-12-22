@@ -75,9 +75,11 @@ class OrderRepository extends AbstractGenericRepository implements OrderReposito
 }
 ```
 
-- `findOneOrNull(StringIdValue $id)` returns null for an unknown, empty or malformed identifier.
-- `findOne(StringIdValue $id)` throws `EntityNotFoundException` for the same. Its message names neither the class nor the identifier.
+- `findOneOrNull(int|StringIdValue $id)` returns null for an unknown, empty or malformed identifier. With an integer key, `12abc` or `012` is malformed.
+- `findOne(int|StringIdValue $id)` throws `EntityNotFoundException` for the same. Its message names neither the class nor the identifier.
 - `findAll()`
+
+Pass an `int` when the application already has one, `StringIdValue` when the identifier arrived as text or the entity uses a UUID or a ULID.
 
 There is no `save()` or `remove()`: persistence belongs to the use case and its entity manager.
 
