@@ -49,7 +49,7 @@ final class NotFoundLoggingTest extends TestCase
         yield 'application sets the level' => [[self::exceptions([$base => ['log_level' => 'error']])], '/article', LogLevel::ERROR, 404];
         yield 'application sets the status' => [[self::exceptions([$base => ['status_code' => 410]])], '/article', LogLevel::INFO, 410];
         yield 'application sets both' => [[self::exceptions([$base => ['log_level' => 'notice', 'status_code' => 410]])], '/article', LogLevel::NOTICE, 410];
-        yield 'application resets the level' => [[self::exceptions([$base => ['log_level' => null]])], '/article', LogLevel::WARNING, 404];
+        yield 'application resets the status' => [[self::exceptions([$base => ['status_code' => null]])], '/article', LogLevel::INFO, 500];
         yield 'application sets another exception' => [[self::exceptions([\LogicException::class => ['log_level' => 'error']])], '/article', LogLevel::INFO, 404];
         yield 'application sets a parent' => [[self::exceptions([\RuntimeException::class => ['log_level' => 'error', 'status_code' => 503]])], '/article', LogLevel::INFO, 404];
         yield 'application sets a subclass' => [[self::exceptions([$subclass => ['log_level' => 'error', 'status_code' => 410]])], '/subclass', LogLevel::ERROR, 410];
