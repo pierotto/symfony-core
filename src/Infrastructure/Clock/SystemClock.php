@@ -41,6 +41,16 @@ class SystemClock implements ClockInterface
         return $this->toDefaultTimezone(new DatePoint($datetime, new \DateTimeZone('UTC'), $this->now()));
     }
 
+    public function parseDate(string $date): \DateTimeImmutable
+    {
+        if (1 !== \preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)
+            || !\checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            throw new \InvalidArgumentException(\sprintf('Value [%s] is not an existing date in the format YYYY-MM-DD.', $date));
+        }
+
+        return $this->createDate((int) $parts[1], (int) $parts[2], (int) $parts[3]);
+    }
+
     public function createFromFormat(string $format, string $value): \DateTimeImmutable
     {
         $resetsMissingFields = \str_contains($format, '!') || \str_contains($format, '|');

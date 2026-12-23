@@ -22,7 +22,15 @@ interface ClockInterface extends PsrClockInterface
     public function parseUtc(string $datetime): \DateTimeImmutable;
 
     /**
-     * Fields the format leaves out are zero, not the current time.
+     * Midnight of a YYYY-MM-DD date in the default timezone.
+     *
+     * @throws \InvalidArgumentException when the text has another shape or the date does not exist
+     */
+    public function parseDate(string $date): \DateTimeImmutable;
+
+    /**
+     * Fields the format leaves out are zero, not the current time. A date that does not exist moves on
+     * as in PHP, 30 February becomes 2 March. parseDate() refuses it.
      *
      * @throws \InvalidArgumentException when the value does not match the format
      */

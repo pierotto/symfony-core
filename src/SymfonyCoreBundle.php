@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore;
 
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
+use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Psr\Clock\ClockInterface as PsrClockInterface;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -51,6 +52,21 @@ final class SymfonyCoreBundle extends AbstractBundle
     }
 
     /**
+     * Prepended, so any value the application sets wins.
+     */
+    public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        if (!$builder->hasExtension('framework')) {
+            return;
+        }
+
+        $builder->prependExtensionConfig('framework', ['exceptions' => [
+            ...\array_fill_keys($this->configuredSubclasses($builder), []),
+            EntityNotFoundException::class => ['log_level' => 'info', 'status_code' => 404],
+        ]]);
+    }
+
+    /**
      * @param array{timezone: scalar|null} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
@@ -63,6 +79,28 @@ final class SymfonyCoreBundle extends AbstractBundle
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class);
+    }
+
+    /**
+     * Symfony uses the first entry an exception is an instance of, so subclasses the application
+     * configured must stay ahead of their parent.
+     *
+     * @return list<string>
+     */
+    private function configuredSubclasses(ContainerBuilder $builder): array
+    {
+        $subclasses = [];
+        foreach ($builder->getExtensionConfig('framework') as $config) {
+            $exceptions = \is_array($config) ? $config['exceptions'] ?? $config['exception'] ?? [] : [];
+            foreach (\is_array($exceptions) ? $exceptions : [] as $key => $exception) {
+                $class = \is_array($exception) ? $exception['class'] ?? $key : $key;
+                if (\is_string($class) && \is_subclass_of($class, EntityNotFoundException::class)) {
+                    $subclasses[] = $class;
+                }
+            }
+        }
+
+        return $subclasses;
     }
 
     private function assertIsFirst(ContainerBuilder $builder): void
