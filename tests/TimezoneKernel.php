@@ -6,7 +6,6 @@ namespace Pierotto\SymfonyCore\Tests;
 
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\SymfonyCoreBundle;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -19,14 +18,16 @@ final class TimezoneKernel extends Kernel
     /**
      * @param array{timezone?: string|null} $config
      */
-    public function __construct(private readonly array $config)
+    public function __construct(private readonly array $config, private readonly bool $isCoreBundleFirst = true)
     {
-        parent::__construct('timezone_' . \hash('xxh3', \serialize($config)), true);
+        parent::__construct('timezone_' . \hash('xxh3', \serialize([$config, $isCoreBundleFirst])), true);
     }
 
     public function registerBundles(): iterable
     {
-        return [new FrameworkBundle(), new SymfonyCoreBundle()];
+        return $this->isCoreBundleFirst
+            ? [new SymfonyCoreBundle(), new FrameworkBundle()]
+            : [new FrameworkBundle(), new SymfonyCoreBundle()];
     }
 
     public function getProjectDir(): string
@@ -38,7 +39,7 @@ final class TimezoneKernel extends Kernel
     {
         $container->extension('framework', ['test' => true, 'secret' => 'test', 'http_method_override' => false]);
         $container->extension('symfony_core', $this->config);
-        $container->services()->set('logger', NullLogger::class);
+        $container->services()->set('logger', TimezoneLogger::class)->public();
         $container->services()->alias('test.clock', ClockInterface::class)->public();
     }
 }

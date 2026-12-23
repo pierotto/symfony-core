@@ -24,7 +24,6 @@ final class SymfonyCoreBundleTest extends TestCase
     {
         \date_default_timezone_set($this->originalTimezone);
         unset($_ENV[self::ENV]);
-        \restore_exception_handler();
     }
 
     #[DataProvider('timezones')]
@@ -70,12 +69,56 @@ final class SymfonyCoreBundleTest extends TestCase
     }
 
     /**
+     * @param array{timezone?: null} $config
+     */
+    #[DataProvider('configurationsWithoutATimezone')]
+    public function testAllowsAnyOrderOfBundlesWithoutATimezone(array $config): void
+    {
+        \date_default_timezone_set('Asia/Tokyo');
+
+        $this->boot($config, isCoreBundleFirst: false);
+
+        self::assertSame('Asia/Tokyo', \date_default_timezone_get());
+    }
+
+    /**
      * @return iterable<array{array{timezone?: null}}>
      */
     public static function configurationsWithoutATimezone(): iterable
     {
         yield [[]];
         yield [['timezone' => null]];
+    }
+
+    public function testLoggerCreatedByTheFrameworkBundleHasTheTimezone(): void
+    {
+        $kernel = $this->bootKernel(['timezone' => 'Asia/Tokyo']);
+
+        self::assertTrue($kernel->getContainer()->initialized('logger'));
+
+        $logger = $kernel->getContainer()->get('logger');
+        \assert($logger instanceof TimezoneLogger);
+        self::assertSame('Asia/Tokyo', $logger->timezone);
+    }
+
+    #[DataProvider('timezonesOfALateBundle')]
+    public function testRefusesToCompileWithATimezoneWhenTheBundleIsNotFirst(string $timezone): void
+    {
+        $_ENV[self::ENV] = 'Asia/Tokyo';
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('config/bundles.php');
+
+        $this->boot(['timezone' => $timezone], isCoreBundleFirst: false);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function timezonesOfALateBundle(): iterable
+    {
+        yield 'value' => ['Asia/Tokyo'];
+        yield 'environment variable' => ['%env(' . self::ENV . ')%'];
     }
 
     #[DataProvider('invalidTimezones')]
@@ -118,14 +161,24 @@ final class SymfonyCoreBundleTest extends TestCase
     /**
      * @param array{timezone?: string|null} $config
      */
-    private function boot(array $config): ClockInterface
+    private function boot(array $config, bool $isCoreBundleFirst = true): ClockInterface
     {
-        $kernel = new TimezoneKernel($config);
-        $kernel->boot();
-
-        $clock = $kernel->getContainer()->get('test.clock');
+        $clock = $this->bootKernel($config, $isCoreBundleFirst)->getContainer()->get('test.clock');
         \assert($clock instanceof ClockInterface);
 
         return $clock;
+    }
+
+    /**
+     * @param array{timezone?: string|null} $config
+     */
+    private function bootKernel(array $config, bool $isCoreBundleFirst = true): TimezoneKernel
+    {
+        $kernel = new TimezoneKernel($config, $isCoreBundleFirst);
+        $kernel->boot();
+        // FrameworkBundle registers its handler only when the boot gets that far.
+        \restore_exception_handler();
+
+        return $kernel;
     }
 }
