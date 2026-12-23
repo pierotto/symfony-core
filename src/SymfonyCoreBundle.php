@@ -7,6 +7,8 @@ namespace Pierotto\SymfonyCore;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Psr\Clock\ClockInterface as PsrClockInterface;
+use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
@@ -16,11 +18,43 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 
 final class SymfonyCoreBundle extends AbstractBundle
 {
+    private const string TIMEZONE_PARAMETER = 'symfony_core.timezone';
+
+    public function configure(DefinitionConfigurator $definition): void
+    {
+        $definition->rootNode()
+            ->children()
+                ->scalarNode('timezone')
+                    ->info('Default timezone of PHP, set when the kernel boots. Null keeps the one PHP already has.')
+                    ->example('Europe/Prague')
+                    ->defaultNull()
+                ->end()
+            ->end();
+    }
+
     /**
-     * @param array<mixed> $config
+     * An environment variable has no value until now, so this is also the only place that can check it.
+     */
+    public function boot(): void
+    {
+        $timezone = $this->container?->getParameter(self::TIMEZONE_PARAMETER);
+
+        if (null === $timezone) {
+            return;
+        }
+
+        // PHP reports an unknown timezone with a notice only, the exception replaces it.
+        if (!\is_string($timezone) || !@\date_default_timezone_set($timezone)) {
+            throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a timezone identifier such as "Europe/Prague".', \json_encode($timezone, \JSON_UNESCAPED_SLASHES), self::TIMEZONE_PARAMETER));
+        }
+    }
+
+    /**
+     * @param array{timezone: scalar|null} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
+        $container->parameters()->set(self::TIMEZONE_PARAMETER, $config['timezone']);
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class);

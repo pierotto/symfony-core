@@ -17,6 +17,11 @@ interface ClockInterface extends PsrClockInterface
     public function parseNullable(?string $datetime): ?\DateTimeImmutable;
 
     /**
+     * Text without an offset is UTC, an offset in the text wins. The result is in the default timezone.
+     */
+    public function parseUtc(string $datetime): \DateTimeImmutable;
+
+    /**
      * Fields the format leaves out are zero, not the current time.
      *
      * @throws \InvalidArgumentException when the value does not match the format
@@ -28,6 +33,17 @@ interface ClockInterface extends PsrClockInterface
     public function createDate(int $year, int $month, int $day): \DateTimeImmutable;
 
     public function createDateTime(int $year, int $month, int $day, int $hour, int $minute): \DateTimeImmutable;
+
+    /**
+     * The same moment in another timezone.
+     *
+     * @throws \DateInvalidTimeZoneException when the timezone does not exist
+     */
+    public function toTimezone(\DateTimeImmutable $dateTime, string $timezone): \DateTimeImmutable;
+
+    public function toUtc(\DateTimeImmutable $dateTime): \DateTimeImmutable;
+
+    public function toDefaultTimezone(\DateTimeImmutable $dateTime): \DateTimeImmutable;
 
     public function today(): \DateTimeImmutable;
 

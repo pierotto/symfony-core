@@ -17,6 +17,22 @@ Without Symfony Flex, add `Pierotto\SymfonyCore\SymfonyCoreBundle` to `config/bu
 
 `Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. `Infrastructure` holds the implementations to extend.
 
+## Timezone
+
+```yaml
+# config/packages/symfony_core.yaml
+symfony_core:
+    timezone: Europe/Prague # or '%env(APP_TIMEZONE)%'
+```
+
+The bundle makes it PHP's default timezone when the kernel boots, so the clock, Doctrine and plain PHP all use it. An environment variable is read at that moment, one build of an application can run in several timezones.
+
+- Without the option PHP keeps the timezone it has.
+- A value that is not a timezone identifier, an empty one included, stops the boot with an `InvalidConfigurationException`.
+- Code that runs before the kernel boots, or without it, still has the timezone from `php.ini`.
+- Calls of `date_default_timezone_set()` in `public/index.php` and `bin/console` can be deleted.
+- Doctrine stores a `datetime` without its timezone. Another timezone than the one the data was written in shifts the existing values.
+
 ## Clock
 
 Inject `Pierotto\SymfonyCore\Domain\Clock\ClockInterface`. It extends the PSR-20 clock and always returns a plain `\DateTimeImmutable`:
@@ -28,6 +44,20 @@ $expiresAt = $this->clock->addDays($this->clock->now(), 14);
 - `now()` is in PHP's default timezone. Calculations keep the timezone of their input.
 - Seconds, minutes and hours are elapsed time. Days, months and years move the date and keep the time of day.
 - Months overflow as in PHP: 31 January plus one month is 3 March.
+
+Conversions keep the moment and change only the timezone:
+
+```php
+$this->clock->toUtc($dateTime);
+$this->clock->toDefaultTimezone($dateTime);
+$this->clock->toTimezone($dateTime, 'America/New_York');
+```
+
+`parseUtc()` reads text that another system stores in UTC and returns it in the default timezone. An offset in the text wins over UTC:
+
+```php
+$this->clock->parseUtc('2027-07-01 12:00:00'); // 14:00 in Europe/Prague
+```
 
 Tests freeze it with Symfony's `ClockSensitiveTrait`:
 

@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pierotto\SymfonyCore\Domain\Clock\DateInfo;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
+use Symfony\Component\Clock\DatePoint;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 
@@ -19,6 +20,20 @@ final class SystemClockTest extends TestCase
     use ClockSensitiveTrait;
 
     private const string NOW = '2027-03-10 14:25:36.123456';
+
+    private string $originalTimezone;
+
+    #[Before]
+    protected function rememberTimezone(): void
+    {
+        $this->originalTimezone = \date_default_timezone_get();
+    }
+
+    #[After]
+    protected function restoreTimezone(): void
+    {
+        \date_default_timezone_set($this->originalTimezone);
+    }
 
     #[Before]
     protected function freezeCarbon(): void
@@ -183,6 +198,84 @@ final class SystemClockTest extends TestCase
         $dates = $clock->datesBetween($clock->createDate(2027, 3, 27), $clock->createDate(2027, 3, 29));
 
         self::assertSame(['2027-03-27', '2027-03-28', '2027-03-29'], \array_map($clock->toDateString(...), $dates));
+    }
+
+    #[DataProvider('momentsAroundSummerTime')]
+    public function testConvertsTimezonesAroundSummerTime(string $utc, string $prague, string $newYork): void
+    {
+        $clock = $this->clock();
+        $dateTime = new \DateTimeImmutable($utc . ' UTC');
+        $inPrague = $clock->toDefaultTimezone($dateTime);
+        $inNewYork = $clock->toTimezone($inPrague, 'America/New_York');
+
+        self::assertSame($prague . ' Europe/Prague', $inPrague->format('Y-m-d H:i P e'));
+        self::assertSame($newYork . ' America/New_York', $inNewYork->format('Y-m-d H:i P e'));
+        self::assertSame($utc . ' UTC', $clock->toUtc($inNewYork)->format('Y-m-d H:i e'));
+        self::assertEquals($inPrague, $clock->parseUtc($utc));
+        self::assertSame($prague . ' Europe/Prague', $clock->parseUtc($utc)->format('Y-m-d H:i P e'));
+
+        $carbon = CarbonImmutable::instance($dateTime);
+        $this->assertSameMoment($carbon->setTimezone('Europe/Prague'), $inPrague);
+        $this->assertSameMoment($carbon->setTimezone('America/New_York'), $inNewYork);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function momentsAroundSummerTime(): iterable
+    {
+        yield 'before summer time' => ['2027-03-28 00:59', '2027-03-28 01:59 +01:00', '2027-03-27 20:59 -04:00'];
+        yield 'after summer time starts' => ['2027-03-28 01:00', '2027-03-28 03:00 +02:00', '2027-03-27 21:00 -04:00'];
+        yield 'first 02:30' => ['2027-10-31 00:30', '2027-10-31 02:30 +02:00', '2027-10-30 20:30 -04:00'];
+        yield 'second 02:30' => ['2027-10-31 01:30', '2027-10-31 02:30 +01:00', '2027-10-30 21:30 -04:00'];
+        yield 'hour skipped in Prague' => ['2027-03-28 02:30', '2027-03-28 04:30 +02:00', '2027-03-27 22:30 -04:00'];
+    }
+
+    public function testConversionKeepsMicrosecondsAndReturnsAPlainDate(): void
+    {
+        $clock = $this->clock();
+        $dateTime = new DatePoint('2027-05-01 10:20:30.123456 UTC');
+
+        $this->assertSameMoment(new \DateTimeImmutable('2027-05-01 19:20:30.123456 Asia/Tokyo'), $clock->toTimezone($dateTime, 'Asia/Tokyo'));
+        $this->assertSameMoment(new \DateTimeImmutable('2027-05-01 10:20:30.123456 UTC'), $clock->toUtc($dateTime));
+        $this->assertSameMoment(new \DateTimeImmutable('2027-05-01 12:20:30.123456 Europe/Prague'), $clock->toDefaultTimezone($dateTime));
+    }
+
+    public function testDefaultTimezoneIsReadWhenConverting(): void
+    {
+        $clock = $this->clock();
+        \date_default_timezone_set('Asia/Tokyo');
+
+        self::assertSame('2027-05-01 19:00 Asia/Tokyo', $clock->toDefaultTimezone(new \DateTimeImmutable('2027-05-01 10:00 UTC'))->format('Y-m-d H:i e'));
+        self::assertSame('2027-05-01 19:00 Asia/Tokyo', $clock->parseUtc('2027-05-01 10:00')->format('Y-m-d H:i e'));
+    }
+
+    #[DataProvider('utcTexts')]
+    public function testParsesUtc(string $text, string $expected): void
+    {
+        $this->assertSameMoment(new \DateTimeImmutable($expected), $this->clock()->parseUtc($text));
+    }
+
+    /**
+     * @return iterable<array{string, string}>
+     */
+    public static function utcTexts(): iterable
+    {
+        yield ['2027-05-01', '2027-05-01 02:00:00'];
+        yield ['2027-05-01 10:20:30.123456', '2027-05-01 12:20:30.123456'];
+        yield ['2027-05-01T10:20:30Z', '2027-05-01 12:20:30'];
+        yield ['2027-05-01T10:20:30+05:00', '2027-05-01 07:20:30'];
+        yield ['2027-05-01 10:20:30 America/New_York', '2027-05-01 16:20:30'];
+        yield ['@1800000000', '2027-01-15 09:00:00'];
+        yield ['now', self::NOW];
+        yield ['today', '2027-03-10 01:00:00'];
+    }
+
+    public function testRefusesAnUnknownTimezone(): void
+    {
+        $this->expectException(\DateInvalidTimeZoneException::class);
+
+        $this->clock()->toTimezone(new \DateTimeImmutable('2027-05-01'), 'Europe/Pragu');
     }
 
     private function clock(): SystemClock

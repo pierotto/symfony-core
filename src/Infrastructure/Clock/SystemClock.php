@@ -23,7 +23,7 @@ class SystemClock implements ClockInterface
 
     public function now(): \DateTimeImmutable
     {
-        return $this->plain($this->clock->now())->setTimezone(new \DateTimeZone(\date_default_timezone_get()));
+        return $this->toDefaultTimezone($this->clock->now());
     }
 
     public function parse(string $datetime): \DateTimeImmutable
@@ -34,6 +34,11 @@ class SystemClock implements ClockInterface
     public function parseNullable(?string $datetime): ?\DateTimeImmutable
     {
         return null === $datetime || '' === $datetime ? null : $this->parse($datetime);
+    }
+
+    public function parseUtc(string $datetime): \DateTimeImmutable
+    {
+        return $this->toDefaultTimezone(new DatePoint($datetime, new \DateTimeZone('UTC'), $this->now()));
     }
 
     public function createFromFormat(string $format, string $value): \DateTimeImmutable
@@ -61,6 +66,21 @@ class SystemClock implements ClockInterface
     public function createDateTime(int $year, int $month, int $day, int $hour, int $minute): \DateTimeImmutable
     {
         return $this->now()->setDate($year, $month, $day)->setTime($hour, $minute);
+    }
+
+    public function toTimezone(\DateTimeImmutable $dateTime, string $timezone): \DateTimeImmutable
+    {
+        return $this->plain($dateTime)->setTimezone(new \DateTimeZone($timezone));
+    }
+
+    public function toUtc(\DateTimeImmutable $dateTime): \DateTimeImmutable
+    {
+        return $this->toTimezone($dateTime, 'UTC');
+    }
+
+    public function toDefaultTimezone(\DateTimeImmutable $dateTime): \DateTimeImmutable
+    {
+        return $this->toTimezone($dateTime, \date_default_timezone_get());
     }
 
     public function today(): \DateTimeImmutable
