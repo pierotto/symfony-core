@@ -54,9 +54,25 @@ final class SymfonyCoreBundle extends AbstractBundle
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
+        if (null !== $config['timezone']) {
+            $this->assertIsFirst($builder);
+        }
+
         $container->parameters()->set(self::TIMEZONE_PARAMETER, $config['timezone']);
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class);
+    }
+
+    private function assertIsFirst(ContainerBuilder $builder): void
+    {
+        $bundles = $builder->getParameter('kernel.bundles');
+        \assert(\is_array($bundles));
+
+        if (self::class === \array_first($bundles)) {
+            return;
+        }
+
+        throw new InvalidConfigurationException(\sprintf('"%s" is set, so "%s" must be the first bundle in config/bundles.php. Bundles boot in that order and FrameworkBundle already creates loggers, which would keep the previous timezone of PHP.', self::TIMEZONE_PARAMETER, self::class));
     }
 }

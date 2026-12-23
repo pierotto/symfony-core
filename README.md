@@ -13,7 +13,7 @@ Requires PHP 8.5 and Symfony 8.1.
 composer require pierotto/symfony-core
 ```
 
-Without Symfony Flex, add `Pierotto\SymfonyCore\SymfonyCoreBundle` to `config/bundles.php`.
+Without Symfony Flex, add `Pierotto\SymfonyCore\SymfonyCoreBundle` to `config/bundles.php`. It must be the first bundle when you set the [timezone](#timezone).
 
 `Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. `Infrastructure` holds the implementations to extend.
 
@@ -27,7 +27,20 @@ symfony_core:
 
 The bundle makes it PHP's default timezone when the kernel boots, so the clock, Doctrine and plain PHP all use it. An environment variable is read at that moment, one build of an application can run in several timezones.
 
-- Without the option PHP keeps the timezone it has.
+With the option set, the bundle must be the first one in `config/bundles.php`. Symfony Flex adds it further down, so move the line:
+
+```php
+// config/bundles.php
+return [
+    Pierotto\SymfonyCore\SymfonyCoreBundle::class => ['all' => true],
+    Symfony\Bundle\FrameworkBundle\FrameworkBundle::class => ['all' => true],
+    // …
+];
+```
+
+Bundles boot in this order and `FrameworkBundle` already creates loggers. Monolog would keep the server's timezone in them. In any other order the container build fails with an `InvalidConfigurationException`.
+
+- Without the option PHP keeps the timezone it has and the order of bundles does not matter.
 - A value that is not a timezone identifier, an empty one included, stops the boot with an `InvalidConfigurationException`.
 - Code that runs before the kernel boots, or without it, still has the timezone from `php.ini`.
 - Calls of `date_default_timezone_set()` in `public/index.php` and `bin/console` can be deleted.
