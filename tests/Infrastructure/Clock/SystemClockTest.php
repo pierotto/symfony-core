@@ -150,6 +150,67 @@ final class SystemClockTest extends TestCase
         $this->clock()->createFromFormat('Y-m-d', '1.5.2027');
     }
 
+    #[DataProvider('dates')]
+    public function testParsesADate(string $date): void
+    {
+        $this->assertSameMoment(new \DateTimeImmutable($date . ' 00:00:00'), $this->clock()->parseDate($date));
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function dates(): iterable
+    {
+        yield ['2027-02-28'];
+        yield ['2028-02-29'];
+        yield ['2027-03-28'];
+        yield ['2027-10-31'];
+        yield ['0999-01-01'];
+    }
+
+    public function testParsesADateInTheDefaultTimezone(): void
+    {
+        $clock = $this->clock();
+        \date_default_timezone_set('Asia/Tokyo');
+
+        self::assertSame('2027-05-01 00:00:00.000000 Asia/Tokyo', $clock->parseDate('2027-05-01')->format('Y-m-d H:i:s.u e'));
+    }
+
+    #[DataProvider('invalidDates')]
+    public function testRefusesAnInvalidDate(string $date): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->clock()->parseDate($date);
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function invalidDates(): iterable
+    {
+        yield ['2027-02-30'];
+        yield ['2027-02-29'];
+        yield ['2027-13-01'];
+        yield ['2027-00-10'];
+        yield ['2027-01-00'];
+        yield ['0000-00-00'];
+        yield ['2027-2-3'];
+        yield ['27-02-03'];
+        yield ['1.5.2027'];
+        yield ['2027-05-01 10:00'];
+        yield [' 2027-05-01'];
+        yield ["2027-05-01\n"];
+        yield ["2027-05-01\0"];
+        yield ['tomorrow'];
+        yield [''];
+    }
+
+    public function testCreateFromFormatMovesANonexistentDate(): void
+    {
+        self::assertSame('2027-03-02', $this->clock()->createFromFormat('Y-m-d', '2027-02-30')->format('Y-m-d'));
+    }
+
     public function testComparesDates(): void
     {
         $clock = $this->clock();

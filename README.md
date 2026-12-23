@@ -72,6 +72,15 @@ $this->clock->toTimezone($dateTime, 'America/New_York');
 $this->clock->parseUtc('2027-07-01 12:00:00'); // 14:00 in Europe/Prague
 ```
 
+`parseDate()` reads a date from outside. It accepts only an existing date written as `YYYY-MM-DD` and returns its midnight in the default timezone. Anything else throws an `\InvalidArgumentException`:
+
+```php
+$this->clock->parseDate('2027-02-28'); // 2027-02-28 00:00
+$this->clock->parseDate('2027-02-30'); // \InvalidArgumentException
+```
+
+`createFromFormat()` checks only the format. A date that does not exist moves on as in PHP, 30 February becomes 2 March.
+
 Tests freeze it with Symfony's `ClockSensitiveTrait`:
 
 ```php
@@ -127,10 +136,20 @@ Pass an `int` when the key is an integer. MySQL and SQLite read the text `12abc`
 
 There is no `save()` or `remove()`: persistence belongs to the use case and its entity manager.
 
-With API Platform, map the exception to a status code:
+### Not found
+
+An `EntityNotFoundException` that reaches the kernel is a 404 logged as `info`, not a 500 logged as `critical`. The bundle sets it in `framework.exceptions`, for subclasses too. What the application sets there wins, each value on its own:
 
 ```yaml
-api_platform:
-    exception_to_status:
-        Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException: 404
+# config/packages/framework.yaml
+framework:
+    exceptions:
+        Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException:
+            log_level: notice # the status stays 404
 ```
+
+- An entry for a subclass wins over the bundle, an entry for a parent such as `\RuntimeException` does not.
+- Symfony replaces the exception with a `NotFoundHttpException` when it logs it. A `kernel.exception` listener with a priority below 0 finds the original in `getPrevious()`.
+- A tool that collects exceptions with its own listener instead of reading the log ignores the level. Exclude the exception in its configuration.
+
+API Platform needs nothing more. It takes the status from the replaced exception, so `api_platform.exception_to_status` no longer matches `EntityNotFoundException`: delete that entry, and set any other status than 404 in `framework.exceptions`.
