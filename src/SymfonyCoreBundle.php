@@ -90,8 +90,8 @@ final class SymfonyCoreBundle extends AbstractBundle
     private function configuredSubclasses(ContainerBuilder $builder): array
     {
         $subclasses = [];
-        foreach ($builder->getExtensionConfig('framework') as $config) {
-            $exceptions = \is_array($config) ? $config['exceptions'] ?? $config['exception'] ?? [] : [];
+        $configs = $builder->getExtensionConfig('framework');
+        foreach ([...\array_column($configs, 'exceptions'), ...\array_column($configs, 'exception')] as $exceptions) {
             foreach (\is_array($exceptions) ? $exceptions : [] as $key => $exception) {
                 $class = \is_array($exception) ? $exception['class'] ?? $key : $key;
                 if (\is_string($class) && \is_subclass_of($class, EntityNotFoundException::class)) {
