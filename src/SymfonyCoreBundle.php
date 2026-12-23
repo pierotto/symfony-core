@@ -44,6 +44,7 @@ final class SymfonyCoreBundle extends AbstractBundle
         }
 
         // PHP reports an unknown timezone with a notice only, the exception replaces it.
+        // @phpstan-ignore ddd.timezoneOutsideClock (this is where the configured timezone is applied)
         if (!\is_string($timezone) || !@\date_default_timezone_set($timezone)) {
             throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a timezone identifier such as "Europe/Prague".', \json_encode($timezone, \JSON_UNESCAPED_SLASHES), self::TIMEZONE_PARAMETER));
         }
