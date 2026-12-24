@@ -5,7 +5,7 @@ Public Symfony bundle with a clock and a generic repository. Behaviour is descri
 ## Rules
 
 - The repository is public. Never mention the projects that use the package, their clients or their problems, in code, tests, commits, issues or PRs.
-- `Domain` depends on neither Symfony nor Doctrine, `Infrastructure` depends on `Domain`.
+- `Domain` depends on neither Symfony nor Doctrine, `Infrastructure` depends on `Domain`. The only exception is `symfony/string` inside `Domain\Utils\Strings`, its types never leave that class.
 - Only what at least two applications use the same way belongs here. A single application's operation goes into its own subclass.
 - A new method on an interface breaks its other implementations, so it is a minor version with a note. A changed result of an existing method is a major one.
 - Everything in `SystemClock` that depends on the current time goes through `now()`, a subclass may override it.

@@ -24,7 +24,8 @@
         "symfony/clock": "^8.1",
         "symfony/config": "^8.1",
         "symfony/dependency-injection": "^8.1",
-        "symfony/http-kernel": "^8.1"
+        "symfony/http-kernel": "^8.1",
+        "symfony/string": "^8.1"
     },
     "require-dev": {
         "nesbot/carbon": "^3.8",
