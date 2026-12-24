@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
+use Pierotto\SymfonyCore\Domain\Utils\Numbers;
+
 /**
  * HEIC and AVIF are boxes of ISO/IEC 14496-12: a length, a four-letter type and a content that may be more boxes.
  * ISO/IEC 23008-12 puts the properties of every image in the file into meta > iprp > ipco.
@@ -48,6 +50,26 @@ final class HeifProperties
     }
 
     /**
+     * What a viewer shows: the primary image of the file with its crop and rotation, in the order the file gives them.
+     *
+     * @return array{int, int}|null null when the file does not say which image it is
+     */
+    public static function displayedDimensions(string $path): ?array
+    {
+        $dimensions = null;
+        foreach (self::primaryProperties($path) as [$type, $content]) {
+            $dimensions = match ($type) {
+                'ispe' => $dimensions ?? self::extent($content),
+                'clap' => null === $dimensions ? null : self::cropped($dimensions, $content),
+                'irot' => null !== $dimensions && 1 === ((self::number($content, 0, 1) ?? 0) & 1) ? [$dimensions[1], $dimensions[0]] : $dimensions,
+                default => $dimensions,
+            };
+        }
+
+        return $dimensions;
+    }
+
+    /**
      * The visible part of an image whose data are padded to whole blocks, before the rotation.
      *
      * @return array{int, int}|null null when nothing is cut off
@@ -75,10 +97,10 @@ final class HeifProperties
     {
         $turns = $mirror = null;
         foreach (self::properties($path, 'irot') as $rotation) {
-            $turns ??= \ord($rotation) & 3;
+            $turns ??= (self::number($rotation, 0, 1) ?? 0) & 3;
         }
         foreach (self::properties($path, 'imir') as $mirroring) {
-            $mirror ??= \ord($mirroring) & 1;
+            $mirror ??= (self::number($mirroring, 0, 1) ?? 0) & 1;
         }
 
         // Quarter turns are counter-clockwise and come first. A mirror of 0 swaps the top and the bottom, 1 the sides.
@@ -114,6 +136,69 @@ final class HeifProperties
                 }
             }
         }
+    }
+
+    /**
+     * "pitm" holds the number of the primary image, "ipma" the positions of the properties of each image in "ipco".
+     *
+     * @return list<array{string, string}> type and content
+     */
+    private static function primaryProperties(string $path): array
+    {
+        foreach (self::metadata($path) as $metadata) {
+            $primary = \array_first([...self::children($metadata, 'pitm')]);
+            $item = null === $primary ? null : self::number($primary, 4, self::version($primary) > 0 ? 4 : 2);
+            if (null === $item) {
+                continue;
+            }
+
+            foreach (self::children($metadata, 'iprp') as $properties) {
+                $container = \array_first([...self::children($properties, 'ipco')]);
+                $boxes = null === $container ? [] : [...self::boxes($container)];
+                foreach (self::children($properties, 'ipma') as $associations) {
+                    $positions = self::associatedPositions($associations, $item);
+                    if ([] !== $positions) {
+                        return \array_values(\array_filter(\array_map(static fn (int $position): ?array => $boxes[$position - 1] ?? null, $positions)));
+                    }
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * @return list<int> counted from one
+     */
+    private static function associatedPositions(string $associations, int $wantedItem): array
+    {
+        $itemLength = self::version($associations) > 0 ? 4 : 2;
+        // The highest bit only says whether the property is essential.
+        $isLong = 1 === ((self::number($associations, 3, 1) ?? 0) & 1);
+        $length = $isLong ? 2 : 1;
+        $mask = $isLong ? 0x7FFF : 0x7F;
+        $offset = 8;
+
+        for ($entry = self::number($associations, 4, 4) ?? 0; $entry > 0; --$entry) {
+            $item = self::number($associations, $offset, $itemLength);
+            $count = self::number($associations, $offset + $itemLength, 1);
+            if (null === $item || null === $count) {
+                return [];
+            }
+
+            $offset += $itemLength + 1;
+            if ($item === $wantedItem) {
+                $positions = [];
+                for ($index = 0; $index < $count; ++$index) {
+                    $positions[] = (self::number($associations, $offset + $index * $length, $length) ?? 0) & $mask;
+                }
+
+                return $positions;
+            }
+            $offset += $count * $length;
+        }
+
+        return [];
     }
 
     /**
@@ -153,12 +238,22 @@ final class HeifProperties
      */
     private static function children(string $content, string $wantedType): iterable
     {
+        foreach (self::boxes($content) as [$type, $child]) {
+            if ($wantedType === $type) {
+                yield $child;
+            }
+        }
+    }
+
+    /**
+     * @return iterable<array{string, string}> type and content
+     */
+    private static function boxes(string $content): iterable
+    {
         $offset = 0;
         while (null !== $box = self::header(\substr($content, $offset, 16), \strlen($content) - $offset)) {
             [$type, $headerLength, $length] = $box;
-            if ($wantedType === $type) {
-                yield \substr($content, $offset + $headerLength, $length - $headerLength);
-            }
+            yield [$type, \substr($content, $offset + $headerLength, $length - $headerLength)];
             $offset += $length;
         }
     }
@@ -197,6 +292,40 @@ final class HeifProperties
         $height = self::integer($extent, 8);
 
         return $width > 0 && $height > 0 ? [$width, $height] : null;
+    }
+
+    /**
+     * @param array{int, int} $dimensions
+     *
+     * @return array{int, int}
+     */
+    private static function cropped(array $dimensions, string $crop): array
+    {
+        [$width, $height] = $dimensions;
+        [$cropWidth, $widthDivisor, $cropHeight, $heightDivisor] = \array_map(static fn (int $offset): int => self::number($crop, $offset, 4) ?? 0, [0, 4, 8, 12]);
+
+        // The decoders refuse such a file.
+        if (0 === $widthDivisor || 0 === $heightDivisor) {
+            return $dimensions;
+        }
+
+        return [
+            Numbers::clamp((int) \round($cropWidth / $widthDivisor), 1, $width),
+            Numbers::clamp((int) \round($cropHeight / $heightDivisor), 1, $height),
+        ];
+    }
+
+    private static function version(string $box): int
+    {
+        return self::number($box, 0, 1) ?? 0;
+    }
+
+    /**
+     * @return int|null null when the bytes are missing
+     */
+    private static function number(string $bytes, int $offset, int $length): ?int
+    {
+        return \strlen($bytes) < $offset + $length ? null : (int) \hexdec(\bin2hex(\substr($bytes, $offset, $length)));
     }
 
     private static function integer(string $bytes, int $offset): int

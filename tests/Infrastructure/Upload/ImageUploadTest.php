@@ -143,6 +143,50 @@ final class ImageUploadTest extends TestCase
         yield 'narrower than a tile' => ['tiles-narrow.heic', 'image/heic', 4000, 60];
     }
 
+    #[DataProvider('smallTiledPhotos')]
+    public function testAPhotoSmallerThanItsTileIsNotEnlarged(string $name): void
+    {
+        $profile = $this->profile('imagick', ['keep_original' => true, 'formats' => ['png'], 'variants' => ['large' => ['width' => 100]]]);
+        $stored = $this->store($profile, self::fixture($name));
+        $variants = new LocalImageVariants($profile);
+        $variants->make($stored->path);
+
+        $image = $variants->find($stored->path);
+
+        self::assertSame([40, 60], [$image?->width, $image?->height]);
+        self::assertSame([40, 60], $this->dimensions($stored->pathWithoutExtension . '_large.png'));
+    }
+
+    /**
+     * Photos of 60 × 40 pixels in one tile of 512 × 512, turned by a quarter. The HEIC has a thumbnail too.
+     *
+     * @return iterable<array{string}>
+     */
+    public static function smallTiledPhotos(): iterable
+    {
+        yield ['tiles-small-turned.heic'];
+        yield ['tiles-small-turned.avif'];
+    }
+
+    #[DataProvider('unknownPrimaryImages')]
+    public function testUsesTheLargestImageWhenThePrimaryOneIsUnknown(string $box, string $replacement): void
+    {
+        $path = $this->directory . '/photo.avif';
+        new Filesystem()->dumpFile($path, \str_replace($box, $replacement, self::fixture('tiles-small-turned.avif')));
+
+        self::assertSame([512, 512], ImageDimensions::displayed($path, 'image/avif'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function unknownPrimaryImages(): iterable
+    {
+        yield 'no primary image' => ['pitm', 'free'];
+        yield 'no associations' => ['ipma', 'free'];
+        yield 'an image that does not exist' => ["pitm\0\0\0\0\0\1", "pitm\0\0\0\0\0\xFF"];
+    }
+
     public function testRefusesAPhotoMuchLargerThanItsHeaderSays(): void
     {
         $content = \preg_replace('/ispe.{12}/s', 'ispe' . \pack('N3', 0, 16, 16), self::fixture('photo.heic'));

@@ -16,7 +16,13 @@ final class ImageDimensions
      */
     public static function displayed(string $path, string $mimeType): ?array
     {
-        $cropped = \in_array($mimeType, ImageType::HEIF_CONTAINER, true) ? HeifProperties::croppedDimensions($path) : null;
+        $isHeif = \in_array($mimeType, ImageType::HEIF_CONTAINER, true);
+        $displayed = $isHeif ? HeifProperties::displayedDimensions($path) : null;
+        if (null !== $displayed) {
+            return $displayed;
+        }
+
+        $cropped = $isHeif ? HeifProperties::croppedDimensions($path) : null;
         $dimensions = $cropped ?? self::read($path, $mimeType);
         $isOnItsSide = ImageMetadata::orientation($path, $mimeType) >= 5;
 
