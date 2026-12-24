@@ -4,7 +4,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 
 - a clock with date arithmetic that tests can freeze
 - a generic Doctrine repository that only reads
-- functions for working with text
+- functions for working with text and numbers
 - exact decimal numbers and money
 
 ## Installation
@@ -137,6 +137,44 @@ Strings::slug('Příliš žluťoučký kůň');           // 'prilis-zlutoucky-k
 - `slug()` returns an empty text when nothing is left, for example for an emoji alone. Check it before using the slug in a URL.
 
 For bytes, such as a size limit or binary data, use native `strlen()` and `substr()`.
+
+## Numbers
+
+`Pierotto\SymfonyCore\Domain\Utils\Numbers` covers small operations on `int` and `float`. For amounts and exact decimals use [`Money` and `Decimal`](#money).
+
+```php
+Numbers::clamp(120, 0, 100);         // 100
+Numbers::percent(7, 100);            // 7.0
+Numbers::intOrNull('12.7');          // null
+Numbers::fixed(50.5, 7);             // '50.5000000'
+```
+
+| Method | Result | `NaN` and infinity |
+|---|---|---|
+| `clamp(int\|float $value, int\|float $min, int\|float $max): int\|float` | the value, or the bound it exceeds | `NaN` stays, infinity becomes the bound |
+| `ratio(int\|float $part, int\|float $whole): ?float` | `$part / $whole`, null when `$whole` is zero | as in PHP's division |
+| `percent(int\|float $part, int\|float $whole): ?float` | `$part * 100 / $whole`, null when `$whole` is zero | as in PHP's division |
+| `intOrNull(mixed $value): ?int` | a whole number, null for anything else | null |
+| `floatOrNull(mixed $value): ?float` | a number, null for anything else | null |
+| `fixed(float $number, int $decimals): string` | exactly `$decimals` places after a dot | `NotFiniteNumberException` |
+
+- `clamp()` returns an `int` for three `int` arguments, otherwise a `float`. A `$min` greater than `$max` or a `NaN` bound throws an `InvalidRangeException`. PHP 8.6 has a native `clamp()`: it throws a `\ValueError` instead and returns the bound in its own type.
+- `ratio()` and `percent()` do not round. A negative divisor is valid.
+- `fixed()` rounds half away from zero. It has no thousands separator and no negative zero, `-0.001` with two places is `0.00`. A negative number of places throws an `InvalidScaleException`.
+- `InvalidRangeException` and `NotFiniteNumberException` are `\InvalidArgumentException`s.
+
+`intOrNull()` never drops a digit. For rounding, use `floatOrNull()` and round the result:
+
+| Value | `intOrNull()` | `floatOrNull()` |
+|---|---|---|
+| `12.7`, `'12.7'` | null | `12.7` |
+| `7.0`, `'7.0'` | `7` | `7.0` |
+| `'+7'`, `'007'`, `" 7\n"` | `7` | `7.0` |
+| `'1e3'` | null | `1000.0` |
+| `'9223372036854775808'`, over `PHP_INT_MAX` | null | the nearest float |
+| `'1e400'`, over the range of a float | null | null |
+| `''`, `'1 000'`, `'12,5'`, `'12 px'`, a non-breaking space around | null | null |
+| null, a boolean, an array, an object | null | null |
 
 ## Money
 
