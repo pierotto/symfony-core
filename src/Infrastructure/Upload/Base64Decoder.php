@@ -10,6 +10,7 @@ use Pierotto\SymfonyCore\Domain\Exception\InvalidBase64Exception;
 
 /**
  * Decodes in chunks into a temporary file, the decoded content is never in memory as a whole.
+ * Works with bytes, so the string functions are native.
  *
  * @internal
  */

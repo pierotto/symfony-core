@@ -11,13 +11,22 @@ namespace Pierotto\SymfonyCore\Infrastructure\Upload;
  */
 final class ImageDimensions
 {
+    private const array HEIF_TYPES = [
+        'image/avif',
+        'image/avif-sequence',
+        'image/heic',
+        'image/heic-sequence',
+        'image/heif',
+        'image/heif-sequence',
+    ];
+
     /**
      * @return array{int, int}|null width and height in pixels
      */
     public static function read(string $path, string $mimeType): ?array
     {
         // getimagesize() gives up on images composed of more than 16 tiles, which photos from phones are.
-        if (\str_starts_with($mimeType, 'image/hei') || \str_starts_with($mimeType, 'image/avif')) {
+        if (\in_array($mimeType, self::HEIF_TYPES, true)) {
             return HeifDimensions::read($path);
         }
 

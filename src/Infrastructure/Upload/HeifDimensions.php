@@ -7,6 +7,7 @@ namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 /**
  * HEIC and AVIF are boxes of ISO/IEC 14496-12: a length, a four-letter type and a content that may be more boxes.
  * ISO/IEC 23008-12 puts the dimensions of every image in the file into meta > iprp > ipco > ispe.
+ * Works with bytes, so the string functions are native.
  *
  * @internal
  */
