@@ -5,6 +5,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - a clock with date arithmetic that tests can freeze
 - a generic Doctrine repository that only reads
 - functions for working with text
+- exact decimal numbers and money
 
 ## Installation
 
@@ -136,6 +137,66 @@ Strings::slug('Příliš žluťoučký kůň');           // 'prilis-zlutoucky-k
 - `slug()` returns an empty text when nothing is left, for example for an emoji alone. Check it before using the slug in a URL.
 
 For bytes, such as a size limit or binary data, use native `strlen()` and `substr()`.
+
+## Money
+
+`Pierotto\SymfonyCore\Domain\Money\Decimal` is an exact decimal number, `Pierotto\SymfonyCore\Domain\Money\Money` an amount in an ISO 4217 currency. Both are immutable. They are built on `brick/math` and `brick/money`, but none of their types or exceptions gets out.
+
+Nothing is rounded silently. Rounding takes PHP's `\RoundingMode`, and where it is optional, leaving it out throws a `RoundingRequiredException` once a digit would be lost.
+
+```php
+$net = Decimal::of('100')->divide('1.21', 4, \RoundingMode::HalfAwayFromZero);
+$net->toString(4); // 82.6446
+$net->toString(2); // RoundingRequiredException
+$net->toString(2, \RoundingMode::HalfAwayFromZero); // 82.64
+```
+
+- `of()` and the operands take an `int`, a `Decimal` or a text such as `-12.50`. An exponent, a fraction, a space or a decimal comma throws an `InvalidDecimalException`.
+- `fromFloat()` keeps 15 significant digits, so `0.1 + 0.2` is `0.3`. Digits before the decimal point always stay. `NaN` and infinity throw an `InvalidDecimalException`.
+- `add()`, `subtract()` and `multiply()` are exact, only `divide()` and `round()` round. Multiply first and divide last to round once.
+- `toString()` returns exactly the given number of places. `toInt()` refuses decimals without a rounding mode. `toFloat()` is as precise as a float.
+- Values are compared, not their notation: `1.0` equals `1.00`. Use `isEqualTo()`, PHP's `==` may take two long numbers for equal.
+- `Decimal::min()` and `Decimal::max()` return one of two, `Decimal::max($value, Decimal::zero())` cuts off negative values.
+
+`Money` always has as many decimal places as its currency, two for CZK, none for JPY and three for KWD:
+
+```php
+$price = Money::of('1234.50', 'CZK');
+$price->amount; // Decimal
+$price->currency; // CZK
+$price->toMinor(); // 123450
+Money::ofMinor(123450, 'CZK'); // the same amount
+
+Money::of('10.005', 'CZK'); // RoundingRequiredException
+Money::of('10.005', 'CZK', \RoundingMode::HalfAwayFromZero); // 10.01
+
+$price->multiply('0.15', \RoundingMode::HalfAwayFromZero); // 15 %
+$price->divide(3, \RoundingMode::HalfAwayFromZero);
+```
+
+- Calculate a result with several steps on `$price->amount` and create the `Money` at the end. `Money` rounds after every step.
+- Adding, subtracting and comparing different currencies throws a `CurrencyMismatchException`, a code outside ISO 4217 an `UnknownCurrencyException`.
+
+`convertTo()` multiplies by a given rate and rounds once, to the places of the target currency or to a multiple of a step:
+
+```php
+$eur = Money::of('10.01', 'EUR');
+$eur->convertTo('CZK', '25.125', \RoundingMode::HalfAwayFromZero); // 251.50
+$eur->convertTo('CZK', '25.125', \RoundingMode::AwayFromZero, step: 1); // 252.00
+```
+
+A rate or a step that is not positive, a step finer than the currency and a rate other than 1 to the same currency throw an `InvalidConversionException`.
+
+`format()` needs the PHP extension `intl`, without it or with an unknown locale it throws a `MoneyFormattingException`. Nothing else needs the extension.
+
+```php
+$price->format('cs_CZ'); // 1 234,50 Kč
+Money::of(1234, 'CZK')->format('cs_CZ', hideZeroDecimals: true); // 1 234 Kč
+```
+
+The spaces are the non-breaking ones of the locale. Large amounts keep all their digits, one whose whole part does not fit into an `int` throws a `NumberOutOfRangeException`.
+
+All these exceptions extend `Pierotto\SymfonyCore\Domain\Exception\MoneyException`.
 
 ## Repository
 
