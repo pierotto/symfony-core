@@ -18,6 +18,7 @@ use Pierotto\SymfonyCore\Domain\Upload\ImageVariant;
 use Pierotto\SymfonyCore\Domain\Upload\StoredFile;
 use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
 use Pierotto\SymfonyCore\Infrastructure\Upload\GdEngine;
+use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDimensions;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDriver;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageProcessor;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImagickEngine;
@@ -117,6 +118,57 @@ final class ImageUploadTest extends TestCase
         self::assertSame(['jpg', 'image/jpeg', 'IMG_1.HEIC'], [$stored->extension, $stored->mimeType, $stored->originalName]);
         self::assertSame(\filesize($this->directory . '/' . $stored->path), $stored->size);
         self::assertSame([200, 150], $this->dimensions($stored->path));
+    }
+
+    /**
+     * Tiles of 512 pixels reach out of the photo, so more pixels are decoded than the photo has.
+     */
+    #[DataProvider('tiledPhotos')]
+    public function testReadsAPhotoLargerInItsTiles(string $name, string $mimeType, int $width, int $height): void
+    {
+        $path = __DIR__ . '/Fixture/' . $name;
+
+        $image = new ImagickEngine()->read($path, $mimeType, ImageDimensions::read($path, $mimeType) ?? [0, 0]);
+
+        self::assertSame([$width, $height], [$image->getImageWidth(), $image->getImageHeight()]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, int, int}>
+     */
+    public static function tiledPhotos(): iterable
+    {
+        yield 'square' => ['tiles-square.heic', 'image/heic', 2100, 2100];
+        yield 'square with transparency' => ['tiles-square-alpha.avif', 'image/avif', 2100, 2100];
+        yield 'narrower than a tile' => ['tiles-narrow.heic', 'image/heic', 4000, 60];
+    }
+
+    public function testRefusesAPhotoMuchLargerThanItsHeaderSays(): void
+    {
+        $content = \preg_replace('/ispe.{12}/s', 'ispe' . \pack('N3', 0, 16, 16), self::fixture('photo.heic'));
+        $path = $this->directory . '/photo.heic';
+        new Filesystem()->dumpFile($path, (string) $content);
+        self::assertSame([16, 16], ImageDimensions::read($path, 'image/heic'));
+
+        $this->expectException(UnreadableImageException::class);
+
+        new ImagickEngine()->read($path, 'image/heic', [16, 16]);
+    }
+
+    public function testALimitOfTheServerIsNotAFaultOfThePhoto(): void
+    {
+        $limit = (int) \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_WIDTH);
+        \Imagick::setResourceLimit(\Imagick::RESOURCETYPE_WIDTH, 2112);
+
+        try {
+            $width = new ImagickEngine()->read(__DIR__ . '/Fixture/tiles-square.heic', 'image/heic', [2100, 2100])->getImageWidth();
+            // ImageMagick 6 does not pass the limit to libheif.
+            self::assertSame(2100, $width);
+        } catch (ImageProcessingException $exception) {
+            self::assertStringContainsString('Security limit exceeded', $exception->getMessage());
+        } finally {
+            \Imagick::setResourceLimit(\Imagick::RESOURCETYPE_WIDTH, $limit);
+        }
     }
 
     #[DataProvider('driversAndFormats')]

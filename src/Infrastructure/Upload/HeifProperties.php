@@ -35,6 +35,19 @@ final class HeifProperties
     }
 
     /**
+     * Of all the images in the file, a narrow photo has a smaller area than its tile.
+     */
+    public static function longestSide(string $path): int
+    {
+        $longest = 0;
+        foreach (self::properties($path, 'ispe') as $extent) {
+            $longest = \max($longest, ...self::extent($extent) ?? [0]);
+        }
+
+        return $longest;
+    }
+
+    /**
      * The visible part of an image whose data are padded to whole blocks, before the rotation.
      *
      * @return array{int, int}|null null when nothing is cut off

@@ -268,7 +268,7 @@ Two images never share a variant, so `store()` refuses some paths:
 
 - The container build checks the configuration and the library. The extension and its codecs are tried when they are used first, `accept()` included, because the container may be built on another machine. A missing one throws an `ImageProcessingException` that names it. ImageMagick may list HEIC and still not decode it: on Debian and Ubuntu it needs `libheif-plugin-libde265`, and `libheif-plugin-aomenc` to write AVIF.
 - Only the decoder of the detected type runs, whatever the content claims to be. `max_pixels` is checked in the header and again after decoding.
-- While it reads an image, ImageMagick is limited to its dimensions. That limit belongs to the whole process, so it is returned right after. A thread-safe PHP, where other threads would see it, keeps the limits of the server. Set the limits of memory in its `policy.xml`.
+- While it reads an image, ImageMagick is limited to its dimensions, for HEIC and AVIF with a margin for their tiles. That limit belongs to the whole process, so it is returned right after. A thread-safe PHP, where other threads would see it, keeps the limits of the server. Set the limits of memory in its `policy.xml`.
 - GD counts into `memory_limit`, about 8 bytes for a pixel. An image over it throws an `ImageProcessingException` instead of a fatal error.
 
 ### Exceptions
