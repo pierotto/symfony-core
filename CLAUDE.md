@@ -7,6 +7,8 @@ Public Symfony bundle with a clock and a generic repository. Behaviour is descri
 - The repository is public. Never mention the projects that use the package, their clients or their problems, in code, tests, commits, issues or PRs.
 - `Domain` depends on neither Symfony nor Doctrine, `Infrastructure` depends on `Domain`. `symfony/string` is allowed only inside `Domain\Utils\Strings`, its types never leave that class.
 - `Domain\Money` is the only place that may use `brick/math` and `brick/money`. None of their types or exceptions leaves it.
+- The package uses its own `Strings` and `Numbers` for text and numbers, native functions only for bytes and for what they do not cover. Invalid UTF-8 from a client must not leave as an `InvalidUtf8Exception`.
+- Files go through `symfony/filesystem`. A native call stays only where the component would lose a guarantee, and the code says which.
 - Only what at least two applications use the same way belongs here. A single application's operation goes into its own subclass.
 - A new method on an interface breaks its other implementations, so it is a minor version with a note. A changed result of an existing method is a major one.
 - Everything in `SystemClock` that depends on the current time goes through `now()`, a subclass may override it.

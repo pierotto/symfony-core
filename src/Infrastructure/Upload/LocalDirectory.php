@@ -7,6 +7,9 @@ namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 use Pierotto\SymfonyCore\Domain\Exception\FileAlreadyExistsException;
 use Pierotto\SymfonyCore\Domain\Exception\FileStorageException;
 use Pierotto\SymfonyCore\Domain\Exception\InvalidUploadPathException;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Filesystem\Path;
 
 /**
  * @internal
@@ -15,8 +18,11 @@ final readonly class LocalDirectory
 {
     private const int GROUP_ACCESS = 0o070;
 
-    public function __construct(private string $root)
+    private Filesystem $filesystem;
+
+    public function __construct(private string $directory)
     {
+        $this->filesystem = new Filesystem();
     }
 
     /**
@@ -25,61 +31,85 @@ final readonly class LocalDirectory
     public function create(string $path, string $sourcePath, int $size): void
     {
         $this->assertRelative($path);
-        \clearstatcache();
-        $target = $this->createFolders($path) . '/' . \basename($path);
+        \clearstatcache(true);
 
-        $source = @\fopen($sourcePath, 'r');
-        if (false === $source) {
-            throw new FileStorageException('The accepted file no longer exists or cannot be read.');
-        }
-
-        // PHP resolves a symlink before it opens the file, "x" would create the missing target.
-        if (\is_link($target)) {
-            throw new FileAlreadyExistsException();
-        }
-
-        // "x" is atomic, of two concurrent writers one always fails.
-        $file = @\fopen($target, 'x');
-        if (false === $file) {
-            throw \file_exists($target) ? new FileAlreadyExistsException() : new FileStorageException(\sprintf('The file "%s" cannot be created.', $target));
-        }
-
-        $copied = @\stream_copy_to_stream($source, $file);
-        if (!\fclose($file) || $size !== $copied) {
-            @\unlink($target);
-
-            throw new FileStorageException(\sprintf('The file "%s" cannot be written.', $target));
+        try {
+            $this->createFolder($this->directory);
+            $root = $this->realPath($this->directory);
+            $target = Path::join($root, $path);
+            $this->createFoldersInside($root, Path::getDirectory($target));
+            $this->copyToNewFile($sourcePath, $target, $size);
+        } catch (IOException $exception) {
+            throw new FileStorageException(\sprintf('The file "%s" cannot be stored.', $path), previous: $exception);
         }
     }
 
     public function delete(string $path): void
     {
         $this->assertRelative($path);
-        \clearstatcache();
-        $target = $this->root . '/' . $path;
+        \clearstatcache(true);
+        $target = $this->directory . '/' . $path;
 
-        if (!\file_exists($target) && !\is_link($target)) {
-            return;
+        try {
+            if (!$this->filesystem->exists($target) && !$this->isLink($target)) {
+                return;
+            }
+
+            $root = $this->realPath($this->directory);
+            $target = Path::join($root, $path);
+            $this->assertInside($root, Path::getDirectory($target));
+
+            // Filesystem::remove() would delete a directory with everything in it.
+            if (\is_dir($target) && !$this->isLink($target)) {
+                throw new InvalidUploadPathException('The path leads to a directory.');
+            }
+
+            $this->filesystem->remove($target);
+        } catch (IOException $exception) {
+            \clearstatcache();
+            // Another process was faster, or the path is too long for any file.
+            if (!\file_exists($target)) {
+                return;
+            }
+
+            throw new FileStorageException(\sprintf('The file "%s" cannot be deleted.', $path), previous: $exception);
+        }
+    }
+
+    /**
+     * Filesystem::copy() and dumpFile() overwrite the target, so the file is opened and copied natively.
+     */
+    private function copyToNewFile(string $sourcePath, string $target, int $size): void
+    {
+        $source = @\fopen($sourcePath, 'r');
+        if (false === $source) {
+            throw new FileStorageException('The accepted file no longer exists or cannot be read.');
         }
 
-        $this->assertInside(\dirname($target));
-        if (\is_dir($target) && !\is_link($target)) {
-            throw new InvalidUploadPathException('The path leads to a directory.');
+        // PHP resolves a symlink before it opens the file, "x" would create the missing target.
+        if ($this->isLink($target)) {
+            throw new FileAlreadyExistsException();
         }
 
-        if (@\unlink($target)) {
-            return;
+        // "x" is atomic, of two concurrent writers one always fails.
+        $file = @\fopen($target, 'x');
+        if (false === $file) {
+            throw $this->filesystem->exists($target) ? new FileAlreadyExistsException() : new FileStorageException(\sprintf('The file "%s" cannot be created.', $target));
         }
 
-        \clearstatcache();
-        if (\file_exists($target)) {
-            throw new FileStorageException(\sprintf('The file "%s" cannot be deleted.', $target));
+        $copied = @\stream_copy_to_stream($source, $file);
+        if (!\fclose($file) || $size !== $copied) {
+            $this->filesystem->remove($target);
+
+            throw new FileStorageException(\sprintf('The file "%s" cannot be written.', $target));
         }
     }
 
     private function assertRelative(string $path): void
     {
-        if (\str_contains($path, "\0") || [] !== \array_intersect(\explode('/', $path), ['', '.', '..'])) {
+        $absolutePath = '/' . $path;
+
+        if ('' === $path || \str_contains($path, "\0") || Path::canonicalize($absolutePath) !== $absolutePath) {
             throw new InvalidUploadPathException('The path must be relative and must not leave the directory.');
         }
     }
@@ -87,28 +117,34 @@ final readonly class LocalDirectory
     /**
      * Compares real paths, a symlink may lead anywhere.
      */
-    private function assertInside(string $folder): void
+    private function assertInside(string $root, string $folder): void
     {
-        $root = \realpath($this->root);
-        $realFolder = \realpath($folder);
-
-        if (false === $root || false === $realFolder || !\str_starts_with($realFolder . '/', $root . '/')) {
+        if (!Path::isBasePath($root, $this->realPath($folder))) {
             throw new InvalidUploadPathException('The path leads outside the directory.');
         }
     }
 
-    private function createFolders(string $path): string
+    private function realPath(string $folder): string
     {
-        $this->createFolder($this->root);
+        $realPath = $this->filesystem->readlink($folder, canonicalize: true) ?? '';
 
-        $folder = $this->root;
-        foreach (\array_slice(\explode('/', $path), 0, -1) as $name) {
-            $folder .= '/' . $name;
-            $this->createFolder($folder);
-            $this->assertInside($folder);
+        return '' !== $realPath ? $realPath : throw new FileStorageException(\sprintf('The directory "%s" does not exist.', $folder));
+    }
+
+    private function isLink(string $path): bool
+    {
+        return null !== $this->filesystem->readlink($path);
+    }
+
+    private function createFoldersInside(string $root, string $folder): void
+    {
+        if ($folder === $root) {
+            return;
         }
 
-        return $folder;
+        $this->createFoldersInside($root, Path::getDirectory($folder));
+        $this->createFolder($folder);
+        $this->assertInside($root, $folder);
     }
 
     private function createFolder(string $folder): void
@@ -118,14 +154,14 @@ final readonly class LocalDirectory
         }
 
         // mkdir() would create the missing target, wherever it is.
-        if (\is_link($folder)) {
+        if ($this->isLink($folder)) {
             throw new FileStorageException(\sprintf('The symlink "%s" leads nowhere.', $folder));
         }
 
-        if (!\is_dir(\dirname($folder))) {
-            $this->createFolder(\dirname($folder));
-        }
+        // Path::getDirectory() would remove "..", which after a symlink leads to another directory.
+        $this->createFolder(\dirname($folder));
 
+        // Filesystem::mkdir() does not tell who created the directory, and only its owner may change the permissions.
         if (!@\mkdir($folder)) {
             \clearstatcache(true, $folder);
             if (\is_dir($folder)) {
@@ -136,8 +172,6 @@ final readonly class LocalDirectory
         }
 
         // Added to the current mode, so an inherited setgid bit and what umask takes from others stay.
-        if (!@\chmod($folder, \fileperms($folder) & 0o7777 | self::GROUP_ACCESS)) {
-            throw new FileStorageException(\sprintf('The permissions of the directory "%s" cannot be set.', $folder));
-        }
+        $this->filesystem->chmod($folder, \fileperms($folder) & 0o7777 | self::GROUP_ACCESS);
     }
 }

@@ -6,6 +6,7 @@ namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
 use Pierotto\SymfonyCore\Domain\Exception\InvalidUploadPathException;
 use Pierotto\SymfonyCore\Domain\Utils\Strings;
+use Symfony\Component\Filesystem\Path;
 
 /**
  * @internal
@@ -53,7 +54,7 @@ final readonly class PathTemplate
         $hash = \bin2hex(\random_bytes(16));
         $replacements = [
             '{hash}' => $hash,
-            '{shard}' => \substr($hash, 0, 2),
+            '{shard}' => Strings::cut($hash, 2),
             '{slug}' => $this->slug($originalName ?? ''),
         ];
         foreach ($values as $name => $value) {
@@ -62,7 +63,7 @@ final readonly class PathTemplate
 
         return (string) \preg_replace_callback(
             '/\{hash:(\d+)\}/',
-            static fn (array $matches): string => \substr($hash, 0, (int) $matches[1]),
+            static fn (array $matches): string => Strings::cut($hash, (int) $matches[1]),
             \strtr($this->template, $replacements),
         );
     }
@@ -86,8 +87,10 @@ final readonly class PathTemplate
 
     private function slug(string $originalName): string
     {
-        $slug = Strings::slug((string) \preg_replace('/\.[^.]*\z/', '', $originalName));
-        $slug = \rtrim(\substr($slug, 0, self::SLUG_LENGTH), '-');
+        // A slash in a name is an ordinary character, Path would drop everything before it.
+        $name = Path::getFilenameWithoutExtension(\str_replace('/', '-', $originalName));
+        // The second slug() removes a hyphen left at the end by the cut.
+        $slug = Strings::slug(Strings::cut(Strings::slug($name), self::SLUG_LENGTH));
 
         return '' === $slug ? self::EMPTY_SLUG : $slug;
     }

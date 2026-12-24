@@ -44,6 +44,7 @@ final class HeifDimensions
      */
     private static function metadata(string $path): iterable
     {
+        // Filesystem::readFile() would load the whole photo because of its header.
         $file = @\fopen($path, 'r');
         if (false === $file) {
             return;

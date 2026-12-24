@@ -15,18 +15,23 @@ use Pierotto\SymfonyCore\Domain\Upload\AcceptedFile;
 use Pierotto\SymfonyCore\Domain\Upload\StoredFile;
 use Pierotto\SymfonyCore\Domain\Upload\UploadInterface;
 use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Mime\MimeTypes;
 
 final readonly class LocalUpload implements UploadInterface
 {
     private const int MAX_ATTEMPTS = 10;
 
+    private Filesystem $filesystem;
     private MimeTypes $mimeTypes;
     private PathTemplate $pathTemplate;
     private LocalDirectory $localDirectory;
 
     public function __construct(private UploadProfile $uploadProfile)
     {
+        $this->filesystem = new Filesystem();
         $this->mimeTypes = new MimeTypes();
         $this->pathTemplate = new PathTemplate($uploadProfile->path);
         $this->localDirectory = new LocalDirectory($uploadProfile->directory);
@@ -70,14 +75,16 @@ final readonly class LocalUpload implements UploadInterface
         $this->localDirectory->delete($path);
     }
 
-    /**
-     * Fails for a URL and any other stream wrapper too.
-     */
     private function realPath(string $path): string
     {
-        $realPath = '' === $path || \str_contains($path, "\0") ? false : \realpath($path);
+        try {
+            // A URL must not even be asked whether it exists.
+            $realPath = Path::isLocal($path) ? $this->filesystem->readlink($path, canonicalize: true) : null;
+        } catch (IOException $exception) {
+            throw new FileStorageException('The path of the file to accept is not valid.', previous: $exception);
+        }
 
-        if (false === $realPath || !\is_file($realPath) || !\is_readable($realPath)) {
+        if (null === $realPath || !\is_file($realPath) || !\is_readable($realPath)) {
             throw new FileStorageException('The file to accept does not exist or cannot be read.');
         }
 

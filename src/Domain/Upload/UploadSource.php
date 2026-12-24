@@ -10,6 +10,7 @@ final readonly class UploadSource
 
     private function __construct(public ?string $base64, public ?string $path, ?string $originalName)
     {
+        // The name comes from a client and Strings refuses invalid UTF-8.
         $this->originalName = null === $originalName ? null : \mb_scrub($originalName, 'UTF-8');
     }
 

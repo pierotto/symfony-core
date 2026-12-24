@@ -216,6 +216,7 @@ final class LocalUploadTest extends TestCase
         yield ['http://127.0.0.1/a.jpg'];
         yield ['data://text/plain,hello'];
         yield ['php://stdin'];
+        yield ['/' . \str_repeat('a/', 3000)];
     }
 
     #[DataProvider('uploadErrors')]
@@ -386,9 +387,18 @@ final class LocalUploadTest extends TestCase
         yield 'empty slug' => ['{slug}-{hash:12}', '🎉.png', [], '~\Afile-[0-9a-f]{12}\z~'];
         yield 'no name' => ['{slug}-{hash:12}', null, [], '~\Afile-[0-9a-f]{12}\z~'];
         yield 'dangerous name' => ['{slug}', "../../etc/pass\0wd.php", [], '~\Aetc-pass-wd\z~'];
+        yield 'folders with dots' => ['{slug}', 'a.b/c', [], '~\Aa\z~'];
+        yield 'hidden file' => ['{slug}', '.htaccess', [], '~\Afile\z~'];
         yield 'long name' => ['{slug}', \str_repeat('a', 99) . ' ' . \str_repeat('b', 300), [], '~\Aa{99}\z~'];
         yield 'own values' => ['{ownerId}/{recordId}', null, ['ownerId' => 5, 'recordId' => '0198-Ab_c'], '~\A5/0198-Ab_c\z~'];
         yield 'text around' => ['v1.2/{ownerId}-{hash:8}_x', null, ['ownerId' => 5], '~\Av1\.2/5-[0-9a-f]{8}_x\z~'];
+    }
+
+    public function testMakesASlugOfANameThatIsNotUtf8(): void
+    {
+        $stored = $this->upload(path: '{slug}')->store($this->accept('content', "caf\xE9 menu.pdf"));
+
+        self::assertSame('caf-menu.txt', $stored->path);
     }
 
     /**
@@ -553,6 +563,8 @@ final class LocalUploadTest extends TestCase
         $upload->delete($stored->path);
         $upload->delete($stored->path);
         $upload->delete('missing/folder/file.txt');
+        $upload->delete("missing \xFF.txt");
+        $upload->delete(\str_repeat('a/', 3000) . 'a');
 
         self::assertFileDoesNotExist($this->directory . '/' . $stored->path);
     }
@@ -645,6 +657,20 @@ final class LocalUploadTest extends TestCase
 
         $upload->delete($stored->path);
         self::assertFileDoesNotExist($this->workspace . '/shared/' . $stored->path);
+    }
+
+    public function testKeepsParentReferencesAfterASymlinkInTheDirectory(): void
+    {
+        \mkdir($this->workspace . '/releases/1', recursive: true);
+        \symlink($this->workspace . '/releases/1', $this->workspace . '/current');
+        $this->directory = $this->workspace . '/current/../media/files';
+        $upload = $this->upload(path: 'a');
+
+        $upload->store($this->accept('content'));
+        self::assertFileExists($this->workspace . '/releases/media/files/a.txt');
+
+        $upload->delete('a.txt');
+        self::assertFileDoesNotExist($this->workspace . '/releases/media/files/a.txt');
     }
 
     private static function fixture(string $name): string
