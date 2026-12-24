@@ -33,7 +33,6 @@
         "symfony/string": "^8.1"
     },
     "require-dev": {
-        "ext-gd": "*",
         "ext-imagick": "*",
         "intervention/image": "^4.4",
         "nesbot/carbon": "^3.8",
@@ -46,8 +45,7 @@
         "symfony/uid": "^8.1"
     },
     "suggest": {
-        "ext-gd": "To process uploaded images with the driver gd",
-        "ext-imagick": "To process uploaded images with the driver imagick",
+        "ext-imagick": "To process uploaded images",
         "ext-intl": "To format money for a locale",
         "intervention/image": "To process uploaded images, version 4.4 or newer",
         "symfony/mailer": "To limit how long SMTP waits for a silent server",

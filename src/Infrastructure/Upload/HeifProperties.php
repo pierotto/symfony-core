@@ -51,13 +51,38 @@ final class HeifProperties
 
     /**
      * What a viewer shows: the primary image of the file with its crop and rotation, in the order the file gives them.
+     * When the file does not say which image it is, the largest one with the first crop and rotation found.
      *
-     * @return array{int, int}|null null when the file does not say which image it is
+     * @return array{int, int}|null
      */
     public static function displayedDimensions(string $path): ?array
     {
-        $dimensions = null;
-        foreach (self::primaryProperties($path) as [$type, $content]) {
+        $displayed = self::transformed(null, self::primaryProperties($path));
+        if (null !== $displayed) {
+            return $displayed;
+        }
+
+        $transformations = [];
+        foreach (['clap', 'irot'] as $type) {
+            foreach (self::properties($path, $type) as $content) {
+                $transformations[] = [$type, $content];
+
+                break;
+            }
+        }
+
+        return self::transformed(self::dimensions($path), $transformations);
+    }
+
+    /**
+     * @param array{int, int}|null $dimensions
+     * @param list<array{string, string}> $properties type and content
+     *
+     * @return array{int, int}|null
+     */
+    private static function transformed(?array $dimensions, array $properties): ?array
+    {
+        foreach ($properties as [$type, $content]) {
             $dimensions = match ($type) {
                 'ispe' => $dimensions ?? self::extent($content),
                 'clap' => null === $dimensions ? null : self::cropped($dimensions, $content),
@@ -67,61 +92,6 @@ final class HeifProperties
         }
 
         return $dimensions;
-    }
-
-    /**
-     * The visible part of an image whose data are padded to whole blocks, before the rotation.
-     *
-     * @return array{int, int}|null null when nothing is cut off
-     */
-    public static function croppedDimensions(string $path): ?array
-    {
-        foreach (self::properties($path, 'clap') as $crop) {
-            if (\strlen($crop) >= 16 && self::integer($crop, 4) > 0 && self::integer($crop, 12) > 0) {
-                return [
-                    \max(1, \intdiv(self::integer($crop, 0), self::integer($crop, 4))),
-                    \max(1, \intdiv(self::integer($crop, 8), self::integer($crop, 12))),
-                ];
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * The rotation and the mirroring, which replace the orientation in EXIF.
-     *
-     * @return int the same transformation as a value of EXIF
-     */
-    public static function orientation(string $path): int
-    {
-        $turns = $mirror = null;
-        foreach (self::properties($path, 'irot') as $rotation) {
-            $turns ??= (self::number($rotation, 0, 1) ?? 0) & 3;
-        }
-        foreach (self::properties($path, 'imir') as $mirroring) {
-            $mirror ??= (self::number($mirroring, 0, 1) ?? 0) & 1;
-        }
-
-        // Quarter turns are counter-clockwise and come first. A mirror of 0 swaps the top and the bottom, 1 the sides.
-        $orientations = match ($mirror) {
-            null => [1, 8, 3, 6],
-            0 => [4, 5, 2, 7],
-            1 => [2, 7, 4, 5],
-        };
-
-        return $orientations[$turns ?? 0];
-    }
-
-    public static function colorProfile(string $path): ?string
-    {
-        foreach (self::properties($path, 'colr') as $color) {
-            if (\in_array(\substr($color, 0, 4), ['prof', 'rICC'], true)) {
-                return \substr($color, 4);
-            }
-        }
-
-        return null;
     }
 
     /**

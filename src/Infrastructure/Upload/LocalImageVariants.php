@@ -28,7 +28,7 @@ final readonly class LocalImageVariants implements ImageVariantsInterface
     public function __construct(private UploadProfile $uploadProfile)
     {
         $this->imageProfile = $uploadProfile->image ?? throw new \LogicException('The profile has no "image" section.');
-        $this->imageProcessor = new ImageProcessor($this->imageProfile->driver, $this->imageProfile->quality);
+        $this->imageProcessor = new ImageProcessor($this->imageProfile->quality);
         $this->variantPaths = new VariantPaths(new PathTemplate($uploadProfile->path), $this->imageProfile);
         $this->localDirectory = new LocalDirectory($uploadProfile->directory);
         $this->mimeTypes = new MimeTypes();

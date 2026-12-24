@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
+use Intervention\Image\Drivers\Imagick\Driver;
 use Intervention\Image\Encoders\AvifEncoder;
 use Intervention\Image\Encoders\JpegEncoder;
 use Intervention\Image\Encoders\PngEncoder;
 use Intervention\Image\Encoders\WebpEncoder;
+use Intervention\Image\ImageManager;
 use Intervention\Image\Interfaces\ExceptionInterface;
 use Intervention\Image\Interfaces\ImageInterface;
+use Intervention\Image\Interfaces\ImageManagerInterface;
 use Pierotto\SymfonyCore\Domain\Exception\ImageProcessingException;
 use Pierotto\SymfonyCore\Domain\Exception\TooManyPixelsException;
 use Pierotto\SymfonyCore\Domain\Exception\UnreadableImageException;
@@ -17,7 +20,7 @@ use Pierotto\SymfonyCore\Domain\Exception\UploadException;
 use Pierotto\SymfonyCore\Domain\Upload\ImageFormat;
 
 /**
- * The only class that uses intervention/image besides the engines. None of its types or exceptions leaves the package.
+ * The only class that calls intervention/image. None of its types or exceptions leaves the package.
  *
  * @internal
  */
@@ -28,14 +31,15 @@ final class ImageProcessor
     /** @var array<string, true> */
     private static array $supported = [];
 
-    private readonly ImageEngineInterface $engine;
+    private readonly ImageManagerInterface $imageManager;
 
     /**
      * @param array<string, int> $quality by the value of the format
      */
-    public function __construct(private readonly ImageDriver $imageDriver, private readonly array $quality)
+    public function __construct(private readonly array $quality)
     {
-        $this->engine = $imageDriver->engine();
+        // The image comes decoded and is turned here, ImageMagick knows the orientation only for some formats.
+        $this->imageManager = ImageManager::usingDriver(Driver::class, autoOrientation: false, decodeAnimation: false, strip: true);
     }
 
     /**
@@ -48,8 +52,8 @@ final class ImageProcessor
      */
     public function assertSupports(array $mimeTypes, array $formats): void
     {
-        if (!\extension_loaded($this->imageDriver->value)) {
-            throw new ImageProcessingException(\sprintf('The PHP extension "%s" is not installed, processing images needs it.', $this->imageDriver->value));
+        if (!\extension_loaded('imagick')) {
+            throw new ImageProcessingException('The PHP extension "imagick" is not installed, processing images needs it.');
         }
 
         foreach ($formats as $format) {
@@ -57,7 +61,7 @@ final class ImageProcessor
         }
 
         foreach (\array_intersect_key(ImageType::SAMPLES, \array_flip($mimeTypes)) as $mimeType => $path) {
-            $this->assertWorks('read', $mimeType, fn () => $this->engine->read($path, $mimeType, [self::SAMPLE_SIZE, self::SAMPLE_SIZE]));
+            $this->assertWorks('read', $mimeType, static fn () => ImageDecoder::decode($path, $mimeType, [self::SAMPLE_SIZE, self::SAMPLE_SIZE]));
         }
     }
 
@@ -72,14 +76,11 @@ final class ImageProcessor
         self::assertPixels($dimensions[0], $dimensions[1], $maxPixels);
 
         return $this->guarded(function () use ($path, $mimeType, $dimensions, $maxPixels): ImageInterface {
-            $image = $this->engine->manager()->decode($this->engine->read($path, $mimeType, $dimensions));
+            $image = $this->imageManager->decode(ImageDecoder::decode($path, $mimeType, $dimensions));
             // The decoder has the last word, the header may lie.
             self::assertPixels($image->width(), $image->height(), $maxPixels);
 
-            // ImageMagick has already turned HEIC and AVIF, in which the orientation is a part of the image.
-            $isTurned = ImageDriver::Imagick === $this->imageDriver && \in_array($mimeType, ImageType::HEIF_CONTAINER, true);
-
-            return self::upright($image, $isTurned ? 1 : ImageMetadata::orientation($path, $mimeType));
+            return self::upright($image, ExifOrientation::read($path, $mimeType));
         });
     }
 
@@ -87,7 +88,8 @@ final class ImageProcessor
     {
         return $image->width() === $width && $image->height() === $height
             ? $image
-            : $this->guarded(fn (): ImageInterface => $this->engine->resized($image, $width, $height));
+            // Clones share the pixels until one of them changes.
+            : $this->guarded(static fn (): ImageInterface => (clone $image)->resize($width, $height));
     }
 
     /**
@@ -95,20 +97,17 @@ final class ImageProcessor
      */
     public function encode(ImageInterface $image, ImageFormat $format): string
     {
-        $content = $this->guarded(fn (): string => $image->encode(match ($format) {
+        return $this->guarded(fn (): string => $image->encode(match ($format) {
             ImageFormat::Jpeg => new JpegEncoder($this->quality[$format->value]),
             ImageFormat::Png => new PngEncoder(),
             ImageFormat::Webp => new WebpEncoder($this->quality[$format->value]),
             ImageFormat::Avif => new AvifEncoder($this->quality[$format->value]),
         })->toString());
-
-        // GD only warns when it cannot encode.
-        return '' !== $content ? $content : throw new ImageProcessingException(\sprintf('The image cannot be encoded as %s.', $format->value));
     }
 
     private function assertWorks(string $verb, string $mimeType, \Closure $try): void
     {
-        $key = $this->imageDriver->value . ' ' . $verb . ' ' . $mimeType;
+        $key = $verb . ' ' . $mimeType;
         if (isset(self::$supported[$key])) {
             return;
         }
@@ -116,7 +115,7 @@ final class ImageProcessor
         try {
             $try();
         } catch (UploadException $exception) {
-            throw new ImageProcessingException(\sprintf('The driver "%s" cannot %s %s on this server.', $this->imageDriver->value, $verb, $mimeType), previous: $exception);
+            throw new ImageProcessingException(\sprintf('ImageMagick cannot %s %s on this server.', $verb, $mimeType), previous: $exception);
         }
 
         self::$supported[$key] = true;
@@ -124,7 +123,7 @@ final class ImageProcessor
 
     private function canvas(): ImageInterface
     {
-        return $this->guarded(fn (): ImageInterface => $this->engine->manager()->createImage(self::SAMPLE_SIZE, self::SAMPLE_SIZE));
+        return $this->guarded(fn (): ImageInterface => $this->imageManager->createImage(self::SAMPLE_SIZE, self::SAMPLE_SIZE));
     }
 
     private static function assertPixels(int $width, int $height, int $maxPixels): void
@@ -158,8 +157,7 @@ final class ImageProcessor
     private function guarded(\Closure $process): mixed
     {
         try {
-            // An error handler could turn a warning of GD into an exception of its own.
-            return @$process();
+            return $process();
         } catch (ExceptionInterface|\ImagickException|\ImagickPixelException $exception) {
             $reason = $exception->getPrevious()?->getMessage() ?? $exception->getMessage();
 

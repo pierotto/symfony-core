@@ -235,7 +235,7 @@ final class UploadsConfigurationTest extends TestCase
      */
     public static function invalidImages(): iterable
     {
-        yield 'unknown driver' => ['uploads.avatar.image.driver', ['driver' => 'vips']];
+        yield 'unknown option' => ['Unrecognized option "driver"', ['driver' => 'imagick']];
         yield 'unknown format' => ['avatar.image.format', ['format' => 'gif']];
         yield 'unknown format of variants' => ['avatar.image.formats', ['formats' => ['jpg']]];
         yield 'quality over 100' => ['avatar.image.quality.jpeg', ['quality' => ['jpeg' => 101]]];
@@ -246,7 +246,6 @@ final class UploadsConfigurationTest extends TestCase
         yield 'no limit of pixels' => ['needs "max_pixels"', [], ['max_pixels' => null]];
         yield 'no image among the types' => ['needs at least one type of image', [], ['mime_types' => ['application/pdf']]];
         yield 'an image that is not processed' => ['cannot process image/gif', [], ['mime_types' => ['image/jpeg', 'image/gif']]];
-        yield 'HEIC with GD' => ['does not read image/heic', ['driver' => 'gd'], ['mime_types' => ['image/jpeg', 'image/heic']]];
         yield 'a changed original that is kept' => ['image.keep_original" cannot be combined', ['keep_original' => true, 'max_width' => 100]];
 
         foreach (['', '{variant}', '{path}', '{path}{folder}{variant}', '{variant}/{path}', '/{path}_{variant}', '../{path}_{variant}', '{path}_{variant}.jpg/', '{path}_{variant}_{hash}', '{path}_{variant}{variant}'] as $template) {

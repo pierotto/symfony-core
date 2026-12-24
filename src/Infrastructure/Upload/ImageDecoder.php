@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
-use Intervention\Image\Drivers\Imagick\Driver;
-use Intervention\Image\ImageManager;
-use Intervention\Image\Interfaces\ImageInterface;
-use Intervention\Image\Interfaces\ImageManagerInterface;
 use Pierotto\SymfonyCore\Domain\Exception\ImageProcessingException;
 use Pierotto\SymfonyCore\Domain\Exception\UnreadableImageException;
 use Pierotto\SymfonyCore\Domain\Upload\ImageFormat;
@@ -17,7 +13,7 @@ use Symfony\Component\Filesystem\Filesystem;
 /**
  * @internal
  */
-final class ImagickEngine implements ImageEngineInterface
+final class ImageDecoder
 {
     private const string SRGB_PROFILE = __DIR__ . '/Resources/srgb.icc';
     private const int COLOR_BITS = 8;
@@ -35,13 +31,16 @@ final class ImagickEngine implements ImageEngineInterface
      */
     private const array SERVER_ERRORS = [400, 415, 420, 445, 495, 499];
 
-    public function manager(): ImageManagerInterface
-    {
-        // The orientation is applied by ImageProcessor, ImageMagick knows it only for some formats.
-        return ImageManager::usingDriver(Driver::class, autoOrientation: false, decodeAnimation: false, strip: true);
-    }
-
-    public function read(string $path, string $mimeType, array $dimensions): \Imagick
+    /**
+     * Decodes the first frame with the decoder of the given type only, in sRGB and without metadata. Of the formats,
+     * ImageMagick turns only HEIC and AVIF, in which the orientation is a part of the image.
+     *
+     * @param array{int, int} $dimensions as in the header
+     *
+     * @throws UnreadableImageException
+     * @throws ImageProcessingException
+     */
+    public static function decode(string $path, string $mimeType, array $dimensions): \Imagick
     {
         $limit = self::sideLimit($path, $mimeType, $dimensions);
         $serverLimit = \min(self::serverLimits());
@@ -71,12 +70,6 @@ final class ImagickEngine implements ImageEngineInterface
                 ? new ImageProcessingException('ImageMagick cannot process the image: ' . $exception->getMessage())
                 : new UnreadableImageException($exception->getMessage());
         }
-    }
-
-    public function resized(ImageInterface $image, int $width, int $height): ImageInterface
-    {
-        // Clones share the pixels until one of them changes.
-        return (clone $image)->resize($width, $height);
     }
 
     /**

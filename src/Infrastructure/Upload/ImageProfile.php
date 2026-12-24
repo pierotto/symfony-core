@@ -13,7 +13,7 @@ use Symfony\Component\Mime\MimeTypes;
  * @internal
  *
  * @phpstan-type VariantConfig array{width: int|null, height: int|null, scales: list<int>, formats: list<string>}
- * @phpstan-type ImageConfig array{driver: string, keep_original: bool, format: string|null, max_width: int|null, max_height: int|null, quality: array<string, int>, variant_path: string, formats: list<string>, skip_full_size: bool, variants: array<string, VariantConfig>}
+ * @phpstan-type ImageConfig array{keep_original: bool, format: string|null, max_width: int|null, max_height: int|null, quality: array<string, int>, variant_path: string, formats: list<string>, skip_full_size: bool, variants: array<string, VariantConfig>}
  */
 final readonly class ImageProfile
 {
@@ -24,7 +24,6 @@ final readonly class ImageProfile
      * @param list<VariantProfile> $variants
      */
     private function __construct(
-        public ImageDriver $driver,
         public bool $keepOriginal,
         public ?ImageFormat $format,
         public ?int $maxWidth,
@@ -54,7 +53,6 @@ final readonly class ImageProfile
         }
 
         $profile = new self(
-            ImageDriver::from($config['driver']),
             $config['keep_original'],
             null === $config['format'] ? null : ImageFormat::from($config['format']),
             $config['max_width'],
@@ -87,10 +85,6 @@ final readonly class ImageProfile
 
         if ([] === $this->originalExtensions($mimeTypes)) {
             throw self::invalid($name, '', 'needs at least one type of image in "mime_types"');
-        }
-
-        if (ImageDriver::Gd === $this->driver && [] !== $unreadable = \array_intersect($mimeTypes, ImageType::HEIF)) {
-            throw self::invalid($name, '.driver', \sprintf('cannot be "gd", which does not read %s', \implode(', ', $unreadable)));
         }
 
         if (\str_contains($this->variantPath, '{folder}') && null === $path->fixedName()) {

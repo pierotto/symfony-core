@@ -24,7 +24,7 @@ final readonly class ImageOriginals
 
     public function __construct(private UploadProfile $uploadProfile, private ImageProfile $imageProfile)
     {
-        $this->imageProcessor = new ImageProcessor($imageProfile->driver, $imageProfile->quality);
+        $this->imageProcessor = new ImageProcessor($imageProfile->quality);
         $this->variantPaths = new VariantPaths(new PathTemplate($uploadProfile->path), $imageProfile);
         $this->localDirectory = new LocalDirectory($uploadProfile->directory);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore\Tests\Infrastructure\Upload;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Pierotto\SymfonyCore\Domain\Exception\FileAlreadyExistsException;
 use Pierotto\SymfonyCore\Domain\Exception\ImageProcessingException;
@@ -17,11 +18,9 @@ use Pierotto\SymfonyCore\Domain\Upload\ImageFormat;
 use Pierotto\SymfonyCore\Domain\Upload\ImageVariant;
 use Pierotto\SymfonyCore\Domain\Upload\StoredFile;
 use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
-use Pierotto\SymfonyCore\Infrastructure\Upload\GdEngine;
+use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDecoder;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDimensions;
-use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDriver;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageProcessor;
-use Pierotto\SymfonyCore\Infrastructure\Upload\ImagickEngine;
 use Pierotto\SymfonyCore\Infrastructure\Upload\LocalImageVariants;
 use Pierotto\SymfonyCore\Infrastructure\Upload\LocalUpload;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
@@ -31,7 +30,6 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class ImageUploadTest extends TestCase
 {
-    private const array DRIVERS = ['imagick', 'gd'];
     private const array FORMATS = ['jpeg', 'png', 'webp', 'avif'];
     private const string PDF = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n";
 
@@ -48,9 +46,9 @@ final class ImageUploadTest extends TestCase
     }
 
     #[DataProvider('orientedImages')]
-    public function testTurnsThePhotoExactlyOnce(string $driver, string $content): void
+    public function testTurnsThePhotoExactlyOnce(string $content): void
     {
-        $profile = $this->profile($driver, ['formats' => ['png'], 'variants' => ['small' => ['width' => 32]]]);
+        $profile = $this->profile(['formats' => ['png'], 'variants' => ['small' => ['width' => 32]]]);
 
         $stored = $this->store($profile, $content);
         new LocalImageVariants($profile)->make($stored->path);
@@ -63,29 +61,27 @@ final class ImageUploadTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
     public static function orientedImages(): iterable
     {
-        foreach (self::DRIVERS as $driver) {
-            foreach (['jpeg', 'png', 'webp'] as $format) {
-                foreach ('jpeg' === $format ? \range(1, 8) : [6, 7] as $orientation) {
-                    yield $driver . ' ' . $format . ' ' . $orientation => [$driver, ImageSample::oriented($format, $orientation)];
-                }
+        foreach (['jpeg', 'png', 'webp'] as $format) {
+            foreach ('jpeg' === $format ? \range(1, 8) : [6, 7] as $orientation) {
+                yield $format . ' ' . $orientation => [ImageSample::oriented($format, $orientation)];
             }
         }
     }
 
     #[DataProvider('turnedPhotos')]
-    public function testAppliesTheRotationOfHeifOnce(string $driver, string $name, string $extension): void
+    public function testAppliesTheRotationOfHeifOnce(string $name, string $extension): void
     {
-        $profile = $this->profile($driver);
+        $profile = $this->profile();
         $stored = $this->store($profile, self::fixture($name));
 
         self::assertSame($extension, $stored->extension);
         $this->assertQuadrants($stored->path, 32, 16);
 
-        $keeping = $this->profile($driver, ['keep_original' => true, 'formats' => ['png'], 'variants' => ['full' => []]]);
+        $keeping = $this->profile(['keep_original' => true, 'formats' => ['png'], 'variants' => ['full' => []]]);
         $kept = $this->store($keeping, self::fixture($name));
         $variants = new LocalImageVariants($keeping);
         $variants->make($kept->path);
@@ -98,20 +94,18 @@ final class ImageUploadTest extends TestCase
     /**
      * The HEIC says it twice, in its own property and in EXIF.
      *
-     * @return iterable<string, array{string, string, string}>
+     * @return iterable<string, array{string, string}>
      */
     public static function turnedPhotos(): iterable
     {
-        yield 'heic' => ['imagick', 'turned.heic', 'jpg'];
-        foreach (self::DRIVERS as $driver) {
-            yield $driver . ' avif' => [$driver, 'turned.avif', 'avif'];
-            yield $driver . ' mirrored avif' => [$driver, 'mirrored.avif', 'avif'];
-        }
+        yield 'heic' => ['turned.heic', 'jpg'];
+        yield 'avif' => ['turned.avif', 'avif'];
+        yield 'mirrored avif' => ['mirrored.avif', 'avif'];
     }
 
     public function testConvertsAPhotoOfManyTilesFromHeic(): void
     {
-        $profile = $this->profile('imagick', ['max_width' => 200, 'variants' => ['small' => ['width' => 100]]]);
+        $profile = $this->profile(['max_width' => 200, 'variants' => ['small' => ['width' => 100]]]);
 
         $stored = $this->store($profile, self::fixture('photo.heic'), 'IMG_1.HEIC');
 
@@ -128,7 +122,7 @@ final class ImageUploadTest extends TestCase
     {
         $path = __DIR__ . '/Fixture/' . $name;
 
-        $image = new ImagickEngine()->read($path, $mimeType, ImageDimensions::read($path, $mimeType) ?? [0, 0]);
+        $image = ImageDecoder::decode($path, $mimeType, ImageDimensions::read($path, $mimeType) ?? [0, 0]);
 
         self::assertSame([$width, $height], [$image->getImageWidth(), $image->getImageHeight()]);
     }
@@ -146,7 +140,7 @@ final class ImageUploadTest extends TestCase
     #[DataProvider('smallTiledPhotos')]
     public function testAPhotoSmallerThanItsTileIsNotEnlarged(string $name): void
     {
-        $profile = $this->profile('imagick', ['keep_original' => true, 'formats' => ['png'], 'variants' => ['large' => ['width' => 100]]]);
+        $profile = $this->profile(['keep_original' => true, 'formats' => ['png'], 'variants' => ['large' => ['width' => 100]]]);
         $stored = $this->store($profile, self::fixture($name));
         $variants = new LocalImageVariants($profile);
         $variants->make($stored->path);
@@ -196,7 +190,7 @@ final class ImageUploadTest extends TestCase
 
         $this->expectException(UnreadableImageException::class);
 
-        new ImagickEngine()->read($path, 'image/heic', [16, 16]);
+        ImageDecoder::decode($path, 'image/heic', [16, 16]);
     }
 
     public function testALimitOfTheServerIsNotAFaultOfThePhoto(): void
@@ -205,7 +199,7 @@ final class ImageUploadTest extends TestCase
         \Imagick::setResourceLimit(\Imagick::RESOURCETYPE_WIDTH, 2112);
 
         try {
-            $width = new ImagickEngine()->read(__DIR__ . '/Fixture/tiles-square.heic', 'image/heic', [2100, 2100])->getImageWidth();
+            $width = ImageDecoder::decode(__DIR__ . '/Fixture/tiles-square.heic', 'image/heic', [2100, 2100])->getImageWidth();
             // ImageMagick 6 does not pass the limit to libheif.
             self::assertSame(2100, $width);
         } catch (ImageProcessingException $exception) {
@@ -215,12 +209,12 @@ final class ImageUploadTest extends TestCase
         }
     }
 
-    #[DataProvider('driversAndFormats')]
-    public function testLeavesNoMetadata(string $driver, string $format): void
+    #[DataProvider('formats')]
+    public function testLeavesNoMetadata(string $format): void
     {
         $content = ImageSample::withMetadata(ImageSample::quadrants(), $format);
         self::assertStringContainsString(ImageSample::SECRET, $content);
-        $profile = $this->profile($driver, ['formats' => self::FORMATS, 'variants' => ['small' => ['width' => 32]]]);
+        $profile = $this->profile(['formats' => self::FORMATS, 'variants' => ['small' => ['width' => 32]]]);
 
         $stored = $this->store($profile, $content);
         new LocalImageVariants($profile)->make($stored->path);
@@ -233,19 +227,16 @@ final class ImageUploadTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
-    public static function driversAndFormats(): iterable
+    public static function formats(): iterable
     {
-        foreach (self::DRIVERS as $driver) {
-            foreach (self::FORMATS as $format) {
-                yield $driver . ' ' . $format => [$driver, $format];
-            }
+        foreach (self::FORMATS as $format) {
+            yield $format => [$format];
         }
     }
 
-    #[DataProvider('drivers')]
-    public function testTransparencyBecomesWhiteOnlyInJpeg(string $driver): void
+    public function testTransparencyBecomesWhiteOnlyInJpeg(): void
     {
         $image = new \Imagick();
         $image->newImage(40, 40, 'transparent');
@@ -253,7 +244,7 @@ final class ImageUploadTest extends TestCase
         $draw->setFillColor('rgba(0, 0, 255, 0.5)');
         $draw->rectangle(20, 0, 39, 39);
         $image->drawImage($draw);
-        $profile = $this->profile($driver, ['formats' => self::FORMATS, 'variants' => ['small' => ['width' => 20]]]);
+        $profile = $this->profile(['formats' => self::FORMATS, 'variants' => ['small' => ['width' => 20]]]);
 
         $stored = $this->store($profile, ImageSample::encode($image, 'png32'));
         new LocalImageVariants($profile)->make($stored->path);
@@ -271,19 +262,10 @@ final class ImageUploadTest extends TestCase
         }
     }
 
-    /**
-     * @return iterable<array{string}>
-     */
-    public static function drivers(): iterable
-    {
-        yield ['imagick'];
-        yield ['gd'];
-    }
-
     #[DataProvider('images')]
-    public function testKeepsTheColors(string $driver, string $content): void
+    public function testKeepsTheColors(string $content): void
     {
-        $profile = $this->profile($driver, ['formats' => ['png'], 'variants' => ['small' => ['width' => 32]]]);
+        $profile = $this->profile(['formats' => ['png'], 'variants' => ['small' => ['width' => 32]]]);
 
         $stored = $this->store($profile, $content);
         new LocalImageVariants($profile)->make($stored->path);
@@ -293,7 +275,7 @@ final class ImageUploadTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
     public static function images(): iterable
     {
@@ -318,29 +300,26 @@ final class ImageUploadTest extends TestCase
             }
         }
 
-        foreach (self::DRIVERS as $driver) {
-            foreach ($contents as $name => $content) {
-                yield $driver . ' ' . $name => [$driver, $content];
-            }
+        foreach ($contents as $name => $content) {
+            yield $name => [$content];
         }
     }
 
-    #[DataProvider('drivers')]
-    public function testKeepsAGreyscaleImageGrey(string $driver): void
+    public function testKeepsAGreyscaleImageGrey(): void
     {
         $image = new \Imagick();
         $image->newImage(20, 20, 'rgb(100, 100, 100)');
         $image->transformImageColorspace(\Imagick::COLORSPACE_GRAY);
 
         foreach (['jpeg', 'png'] as $format) {
-            $this->assertColor($this->store($this->profile($driver), ImageSample::encode($image, $format))->path, 10, 10, [100, 100, 100], 1.0);
+            $this->assertColor($this->store($this->profile(), ImageSample::encode($image, $format))->path, 10, 10, [100, 100, 100], 1.0);
         }
     }
 
     #[DataProvider('damagedImages')]
-    public function testRefusesADamagedImage(string $driver, string $content): void
+    public function testRefusesADamagedImage(string $content): void
     {
-        $upload = new LocalUpload($this->profile($driver));
+        $upload = new LocalUpload($this->profile());
         $file = $upload->accept(UploadSource::base64(\base64_encode($content)));
         $limit = \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_WIDTH);
 
@@ -357,19 +336,17 @@ final class ImageUploadTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
     public static function damagedImages(): iterable
     {
-        foreach (self::DRIVERS as $driver) {
-            foreach (self::FORMATS as $format) {
-                $noise = new \Imagick();
-                $noise->newPseudoImage(80, 60, 'plasma:red-blue');
-                $content = ImageSample::encode($noise, $format);
-                // Without its scan a JPEG has the dimensions and nothing to decode, the others miss a half of the data.
-                $length = 'jpeg' === $format ? (int) \strpos($content, "\xFF\xDA") : \intdiv(\strlen($content), 2);
-                yield $driver . ' ' . $format => [$driver, \substr($content, 0, $length)];
-            }
+        foreach (self::FORMATS as $format) {
+            $noise = new \Imagick();
+            $noise->newPseudoImage(80, 60, 'plasma:red-blue');
+            $content = ImageSample::encode($noise, $format);
+            // Without its scan a JPEG has the dimensions and nothing to decode, the others miss a half of the data.
+            $length = 'jpeg' === $format ? (int) \strpos($content, "\xFF\xDA") : \intdiv(\strlen($content), 2);
+            yield $format => [\substr($content, 0, $length)];
         }
     }
 
@@ -379,7 +356,7 @@ final class ImageUploadTest extends TestCase
 
         $this->expectException(UnreadableImageException::class);
 
-        new ImagickEngine()->read($this->directory . '/image.jpg', 'image/jpeg', [30, 20]);
+        ImageDecoder::decode($this->directory . '/image.jpg', 'image/jpeg', [30, 20]);
     }
 
     public function testRefusesDataLargerThanTheHeaderSaid(): void
@@ -388,23 +365,21 @@ final class ImageUploadTest extends TestCase
 
         $this->expectException(UnreadableImageException::class);
 
-        new ImagickEngine()->read($this->directory . '/image.png', 'image/png', [30, 20]);
+        ImageDecoder::decode($this->directory . '/image.png', 'image/png', [30, 20]);
     }
 
-    public function testReportsAnImageGdHasNoMemoryFor(): void
-    {
-        $this->expectException(ImageProcessingException::class);
-        $this->expectExceptionMessage('memory_limit');
-
-        new GdEngine()->read('/missing', 'image/png', [100_000, 100_000]);
-    }
-
+    /**
+     * What works is remembered for the whole process.
+     */
+    #[RunInSeparateProcess]
     public function testReportsATypeTheServerCannotRead(): void
     {
-        $this->expectException(ImageProcessingException::class);
-        $this->expectExceptionMessage('The driver "gd" cannot read image/heic on this server.');
+        \Imagick::setResourceLimit(\Imagick::RESOURCETYPE_WIDTH, 1);
 
-        new ImageProcessor(ImageDriver::Gd, [])->assertSupports(['image/heic'], []);
+        $this->expectException(ImageProcessingException::class);
+        $this->expectExceptionMessage('ImageMagick cannot read image/heic on this server.');
+
+        new ImageProcessor([])->assertSupports(['image/heic'], []);
     }
 
     public function testUsesTheFirstFrameOfAnAnimation(): void
@@ -412,10 +387,7 @@ final class ImageUploadTest extends TestCase
         $content = self::fixture('animation.webp');
         self::assertStringContainsString('ANIM', $content);
 
-        $this->assertQuadrants($this->store($this->profile('imagick'), $content)->path, ImageSample::WIDTH, ImageSample::HEIGHT);
-
-        $this->expectException(UnreadableImageException::class);
-        $this->store($this->profile('gd'), $content);
+        $this->assertQuadrants($this->store($this->profile(), $content)->path, ImageSample::WIDTH, ImageSample::HEIGHT);
     }
 
     /**
@@ -425,24 +397,22 @@ final class ImageUploadTest extends TestCase
     #[DataProvider('variants')]
     public function testMakesTheConfiguredVariants(array $image, int $width, int $height, array $expected): void
     {
-        foreach (self::DRIVERS as $driver) {
-            $profile = $this->profile($driver, $image);
-            $stored = $this->store($profile, ImageSample::encode(ImageSample::quadrants($width, $height), 'jpeg'));
-            $variants = new LocalImageVariants($profile);
-            $variants->make($stored->path);
+        $profile = $this->profile($image);
+        $stored = $this->store($profile, ImageSample::encode(ImageSample::quadrants($width, $height), 'jpeg'));
+        $variants = new LocalImageVariants($profile);
+        $variants->make($stored->path);
 
-            $storedImage = $variants->find($stored->path);
-            self::assertNotNull($storedImage);
-            $found = [];
-            foreach ($storedImage->variants as $variant) {
-                $found[\substr($variant->path, \strlen($stored->pathWithoutExtension))] = $variant->width . 'x' . $variant->height;
-                self::assertSame([$variant->width, $variant->height], $this->dimensions($variant->path));
-            }
-            self::assertSame($expected, $found);
-            self::assertCount(\count($expected) + 1, $this->files());
-            new LocalUpload($profile)->delete($stored->path);
-            self::assertSame([], $this->files());
+        $storedImage = $variants->find($stored->path);
+        self::assertNotNull($storedImage);
+        $found = [];
+        foreach ($storedImage->variants as $variant) {
+            $found[\substr($variant->path, \strlen($stored->pathWithoutExtension))] = $variant->width . 'x' . $variant->height;
+            self::assertSame([$variant->width, $variant->height], $this->dimensions($variant->path));
         }
+        self::assertSame($expected, $found);
+        self::assertCount(\count($expected) + 1, $this->files());
+        new LocalUpload($profile)->delete($stored->path);
+        self::assertSame([], $this->files());
     }
 
     /**
@@ -476,7 +446,7 @@ final class ImageUploadTest extends TestCase
 
     public function testStoresFullSizeFormatsNextToTheOriginal(): void
     {
-        $profile = $this->profile('imagick', [
+        $profile = $this->profile([
             'format' => 'jpeg',
             'max_width' => 40,
             'variant_path' => '{folder}/{variant}',
@@ -502,7 +472,7 @@ final class ImageUploadTest extends TestCase
 
     public function testConvertsTheOriginalToOneFormat(): void
     {
-        $profile = $this->profile('imagick', ['format' => 'webp', 'max_height' => 16], '{slug}-{hash:12}');
+        $profile = $this->profile(['format' => 'webp', 'max_height' => 16], '{slug}-{hash:12}');
 
         $stored = $this->store($profile, ImageSample::encode(ImageSample::quadrants(), 'jpeg'), 'My photo.jpg');
 
@@ -514,7 +484,7 @@ final class ImageUploadTest extends TestCase
     public function testKeepsTheOriginalUntouchedOnRequest(): void
     {
         $content = ImageSample::oriented('jpeg', 6);
-        $profile = $this->profile('gd', ['keep_original' => true, 'variants' => ['thumb' => ['width' => 32]]]);
+        $profile = $this->profile(['keep_original' => true, 'variants' => ['thumb' => ['width' => 32]]]);
 
         $stored = $this->store($profile, $content);
         $variants = new LocalImageVariants($profile);
@@ -528,7 +498,7 @@ final class ImageUploadTest extends TestCase
 
     public function testADocumentInTheSameProfileIsOnlyStored(): void
     {
-        $profile = $this->profile('imagick', ['variants' => ['thumb' => ['width' => 20]]], '{recordId}');
+        $profile = $this->profile(['variants' => ['thumb' => ['width' => 20]]], '{recordId}');
         $variants = new LocalImageVariants($profile);
 
         $stored = $this->store($profile, self::PDF, values: ['recordId' => '5_thumb']);
@@ -543,7 +513,7 @@ final class ImageUploadTest extends TestCase
 
     public function testMakesOnlyWhatIsMissing(): void
     {
-        $profile = $this->profile('imagick', ['formats' => ['jpeg', 'webp'], 'variants' => ['small' => ['width' => 20]]]);
+        $profile = $this->profile(['formats' => ['jpeg', 'webp'], 'variants' => ['small' => ['width' => 20]]]);
         $variants = new LocalImageVariants($profile);
         $stored = $this->storeQuadrants($profile);
         $variants->make($stored->path);
@@ -559,10 +529,9 @@ final class ImageUploadTest extends TestCase
         self::assertSame([20, 10], $this->dimensions($jpeg));
     }
 
-    #[DataProvider('drivers')]
-    public function testAFailedVariantDoesNotStopTheOthers(string $driver): void
+    public function testAFailedVariantDoesNotStopTheOthers(): void
     {
-        $profile = $this->profile($driver, ['formats' => ['webp', 'jpeg'], 'variants' => ['full' => [], 'small' => ['width' => 20]]]);
+        $profile = $this->profile(['formats' => ['webp', 'jpeg'], 'variants' => ['full' => [], 'small' => ['width' => 20]]]);
         $variants = new LocalImageVariants($profile);
         // WebP ends at 16,383 pixels.
         $stored = $this->store($profile, ImageSample::encode(ImageSample::quadrants(16_400, 2), 'png'));
@@ -582,7 +551,7 @@ final class ImageUploadTest extends TestCase
 
     public function testReportsAnOriginalThatCannotBeUsed(): void
     {
-        $profile = $this->profile('imagick', ['variants' => ['small' => ['width' => 20]]]);
+        $profile = $this->profile(['variants' => ['small' => ['width' => 20]]]);
         $variants = new LocalImageVariants($profile);
         new Filesystem()->dumpFile($this->directory . '/large.png', ImageSample::encode(ImageSample::quadrants(2000, 1000), 'png'));
         new Filesystem()->dumpFile($this->directory . '/cut.jpg', "\xFF\xD8\xFF\xE0\0\x10JFIF");
@@ -601,7 +570,7 @@ final class ImageUploadTest extends TestCase
 
     public function testRefusesToReadAndWriteThroughASymlink(): void
     {
-        $profile = $this->profile('imagick', ['variants' => ['small' => ['width' => 20]]]);
+        $profile = $this->profile(['variants' => ['small' => ['width' => 20]]]);
         $variants = new LocalImageVariants($profile);
         $stored = $this->storeQuadrants($profile);
         $outside = $this->directory . '_outside.jpg';
@@ -622,14 +591,14 @@ final class ImageUploadTest extends TestCase
     public function testDeletesTheVariantsOfOneOriginalOnly(): void
     {
         $image = ['formats' => ['jpeg', 'webp'], 'variants' => ['small' => ['width' => 20, 'scales' => [1, 2]], 'old' => ['width' => 10]]];
-        $profile = $this->profile('imagick', $image, '{recordId}');
+        $profile = $this->profile($image, '{recordId}');
         foreach (['photo-1', 'photo-10', 'photo'] as $recordId) {
             new LocalImageVariants($profile)->make($this->storeQuadrants($profile, ['recordId' => $recordId])->path);
         }
         self::assertCount(21, $this->files());
 
         // Another configuration than the one that made them: the formats and scales do not matter, the names do.
-        $changed = $this->profile('imagick', ['variants' => ['small' => ['width' => 20]]], '{recordId}');
+        $changed = $this->profile(['variants' => ['small' => ['width' => 20]]], '{recordId}');
         new LocalUpload($changed)->delete('photo-1.jpg');
 
         self::assertSame(['photo-1_old.jpg', 'photo-1_old.webp'], $this->files('photo-1_*'));
@@ -646,7 +615,7 @@ final class ImageUploadTest extends TestCase
     #[DataProvider('ambiguousNames')]
     public function testRefusesAnOriginalNamedLikeAVariant(array $image, string $recordId): void
     {
-        $profile = $this->profile('imagick', $image, '{recordId}');
+        $profile = $this->profile($image, '{recordId}');
 
         $this->storeQuadrants($profile, ['recordId' => 'photo']);
         $this->expectException(InvalidUploadPathException::class);
@@ -664,7 +633,7 @@ final class ImageUploadTest extends TestCase
 
     public function testRefusesASecondImageWithTheSameVariants(): void
     {
-        $profile = $this->profile('imagick', ['formats' => ['jpeg'], 'variants' => ['thumb' => ['width' => 20]]], '{recordId}');
+        $profile = $this->profile(['formats' => ['jpeg'], 'variants' => ['thumb' => ['width' => 20]]], '{recordId}');
         $upload = new LocalUpload($profile);
         $stored = $this->storeQuadrants($profile, ['recordId' => 5]);
         new LocalImageVariants($profile)->make($stored->path);
@@ -690,7 +659,7 @@ final class ImageUploadTest extends TestCase
 
     public function testRefusesToMakeVariantsOfAVariant(): void
     {
-        $profile = $this->profile('imagick', ['variants' => ['thumb' => ['width' => 20]]]);
+        $profile = $this->profile(['variants' => ['thumb' => ['width' => 20]]]);
         $stored = $this->storeQuadrants($profile);
         new LocalImageVariants($profile)->make($stored->path);
 
@@ -701,7 +670,7 @@ final class ImageUploadTest extends TestCase
     public function testConcurrentWorkersLeaveCompleteFiles(): void
     {
         $image = ['variants' => ['large' => ['width' => 600]]];
-        $profile = $this->profile('imagick', $image);
+        $profile = $this->profile($image);
         $stored = $this->store($profile, $this->noise());
         new LocalImageVariants($profile)->make($stored->path);
         $path = $stored->pathWithoutExtension . '_large.jpg';
@@ -725,7 +694,7 @@ final class ImageUploadTest extends TestCase
     public function testAWorkerLeavesNothingAfterADeletedOriginal(): void
     {
         $image = ['formats' => self::FORMATS, 'variants' => ['large' => ['width' => 600], 'small' => ['width' => 300]]];
-        $profile = $this->profile('imagick', $image);
+        $profile = $this->profile($image);
         $stored = $this->store($profile, $this->noise());
 
         [$process, $output] = $this->worker($image, $stored->path, 1000);
@@ -745,7 +714,7 @@ final class ImageUploadTest extends TestCase
         ];
         $before = $limits();
 
-        $this->storeQuadrants($this->profile('imagick'));
+        $this->storeQuadrants($this->profile());
 
         self::assertSame($before, $limits());
     }
@@ -753,9 +722,9 @@ final class ImageUploadTest extends TestCase
     /**
      * @param array<string, mixed> $image
      */
-    private function profile(string $driver, array $image = [], string $path = '{hash}'): UploadProfile
+    private function profile(array $image = [], string $path = '{hash}'): UploadProfile
     {
-        return ProfileFactory::create($this->config($driver, $image, $path));
+        return ProfileFactory::create($this->config($image, $path));
     }
 
     /**
@@ -763,15 +732,15 @@ final class ImageUploadTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private function config(string $driver, array $image, string $path): array
+    private function config(array $image, string $path): array
     {
         return [
             'max_size' => '5M',
             'mime_types' => ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'application/pdf'],
-            'max_pixels' => 'imagick' === $driver && isset($image['max_width']) ? 13_000_000 : 1_000_000,
+            'max_pixels' => isset($image['max_width']) ? 13_000_000 : 1_000_000,
             'directory' => $this->directory,
             'path' => $path,
-            'image' => ['driver' => $driver, ...$image],
+            'image' => $image,
         ];
     }
 
@@ -808,7 +777,7 @@ final class ImageUploadTest extends TestCase
      */
     private function worker(array $image, string $path, int $count): array
     {
-        $config = \json_encode($this->config('imagick', $image, '{hash}'), \JSON_THROW_ON_ERROR);
+        $config = \json_encode($this->config($image, '{hash}'), \JSON_THROW_ON_ERROR);
         $process = \proc_open([\PHP_BINARY, __DIR__ . '/Fixture/make_concurrently.php', $config, $path, (string) $count], [1 => ['pipe', 'w']], $pipes);
         \assert(\is_resource($process));
 

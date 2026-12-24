@@ -169,7 +169,7 @@ $upload->store($file, ['ownerId' => 5, 'recordId' => 12]); // 5/12.pdf
 
 ### Images
 
-With an `image` section, `store()` saves a processed original and `ImageVariantsInterface` makes smaller variants of it. Needs `intervention/image` 4.4 and the PHP extension `imagick` or `gd`:
+With an `image` section, `store()` saves a processed original and `ImageVariantsInterface` makes smaller variants of it. Needs `intervention/image` 4.4 and the PHP extension `imagick`:
 
 ```bash
 composer require intervention/image:^4.4
@@ -212,7 +212,6 @@ $this->avatarUpload->delete($stored->path); // the variants too
 
 | Option | Value | Default |
 |---|---|---|
-| `driver` | `imagick` or `gd` | `imagick` |
 | `format` | `jpeg`, `png`, `webp` or `avif`, converts every original | null, keeps the format |
 | `max_width`, `max_height` | larger originals are shrunk | null |
 | `keep_original` | stores the original untouched, **with its metadata such as the GPS position** | false |
@@ -230,7 +229,7 @@ None of them can use an environment variable.
 - HEIC becomes JPEG. Transparent areas become white in JPEG.
 - Colours are converted to sRGB and saved without a profile, also from Display P3, Adobe RGB and CMYK. The depth is 8 bits. A PNG with a palette becomes a full-colour one, which may be larger.
 - Only the first frame of an animation is kept.
-- An image that cannot be decoded throws an `UnreadableImageException` from `store()`. The end of a JPEG may be missing, both libraries fill it with grey.
+- An image that cannot be decoded throws an `UnreadableImageException` from `store()`. The end of a JPEG may be missing, ImageMagick fills it with grey.
 - Files of other types, such as a PDF, are stored as they are and have no variants. GIF, SVG, TIFF, BMP and other images that are not processed must have a profile of their own.
 
 #### Variants
@@ -257,19 +256,11 @@ Two images never share a variant, so `store()` refuses some paths:
 
 `delete()` removes the variants of the configured names in all formats and scales, also those no longer configured. Files made under another name or `variant_path` stay, because they could belong to another original. Delete them before you change the configuration. The same applies to originals stored before you added this section: check that none is named like a variant of another one.
 
-#### Drivers
+#### Server
 
-| | `imagick` | `gd` |
-|---|---|---|
-| HEIC | read | refused when the container is built |
-| Colour profiles | all | matrix ones, such as Display P3 and Adobe RGB, others are read as sRGB |
-| CMYK | converted by its profile | converted without it |
-| Animated WebP | the first frame | `UnreadableImageException` |
-
-- The container build checks the configuration and the library. The extension and its codecs are tried when they are used first, `accept()` included, because the container may be built on another machine. A missing one throws an `ImageProcessingException` that names it. ImageMagick may list HEIC and still not decode it: on Debian and Ubuntu it needs `libheif-plugin-libde265`, and `libheif-plugin-aomenc` to write AVIF.
+- The container build checks the configuration and the library. The extension and the codecs of ImageMagick are tried when they are used first, `accept()` included, because the container may be built on another machine. A missing one throws an `ImageProcessingException` that names it. ImageMagick may list HEIC and still not decode it: on Debian and Ubuntu it needs `libheif-plugin-libde265`, and `libheif-plugin-aomenc` to write AVIF.
 - Only the decoder of the detected type runs, whatever the content claims to be. `max_pixels` is checked in the header and again after decoding.
 - While it reads an image, ImageMagick is limited to its dimensions, for HEIC and AVIF with a margin for their tiles. That limit belongs to the whole process, so it is returned right after. A thread-safe PHP, where other threads would see it, keeps the limits of the server. Set the limits of memory in its `policy.xml`.
-- GD counts into `memory_limit`, about 8 bytes for a pixel. An image over it throws an `ImageProcessingException` instead of a fatal error.
 
 ### Exceptions
 
