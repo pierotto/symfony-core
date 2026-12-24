@@ -29,6 +29,7 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
+          extensions: intl
           tools: flex
       - run: composer validate --strict
       - run: composer update --no-interaction --no-progress
