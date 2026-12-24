@@ -7,6 +7,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - functions for working with text and numbers
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
+- accepting, checking and storing uploaded files
 
 ## Installation
 
@@ -72,6 +73,114 @@ when@test:
     symfony_core:
         smtp_timeout: ~
 ```
+
+## Uploads
+
+Accepts a file, checks it and stores it in a local directory. Needs `symfony/mime`. Every kind of file has its own profile:
+
+```yaml
+# config/packages/symfony_core.yaml
+symfony_core:
+    uploads:
+        avatar:
+            max_size: 5M
+            mime_types: [image/jpeg, image/png, image/webp, image/heic]
+            max_pixels: 40000000 # optional
+            directory: '%kernel.project_dir%/public/media'
+            path: 'avatar/{shard}/{hash}'
+```
+
+A profile is a service, `#[Target]` picks it by its name:
+
+```php
+public function __construct(
+    #[Target('avatar')] private UploadInterface $avatarUpload,
+) {
+}
+
+$file = $this->avatarUpload->accept(UploadSource::base64($content, 'Me.png'));
+// … write a database row, nothing is stored yet
+$stored = $this->avatarUpload->store($file);
+$stored->path; // avatar/3f/3f9c….png
+$stored->pathWithoutExtension; // avatar/3f/3f9c…
+
+$this->avatarUpload->delete($stored->path);
+```
+
+`UploadInterface`, `UploadSource`, `AcceptedFile` and `StoredFile` are in `Pierotto\SymfonyCore\Domain\Upload`. Both files also have `extension`, `mimeType`, `size` and `originalName`.
+
+| Option | Value | Environment variable |
+|---|---|---|
+| `max_size` | bytes, or a number with `K`, `M` or `G` | yes |
+| `mime_types` | exact types, no wildcards | no |
+| `max_pixels` | width times height, images only, null does not check it | yes |
+| `directory` | absolute path | yes |
+| `path` | [template](#path) without an extension | no |
+
+- `5M` is 5 × 1024 × 1024 bytes, as in `upload_max_filesize` of `php.ini`. In the `File` constraint of Symfony the same text means 5,000,000.
+- An invalid option fails the container build with an `InvalidConfigurationException`, one from an environment variable stops the boot.
+
+### Accepting
+
+| Source | Input |
+|---|---|
+| `UploadSource::base64($content, $originalName)` | base64, alone or in a `data:` URL |
+| `UploadSource::path($path, $originalName)` | an existing local file, which is only read and must stay until it is stored |
+| `UploadedFileSource::from($uploadedFile)` | Symfony's `UploadedFile`, from `Pierotto\SymfonyCore\Infrastructure\Upload` |
+
+- The type is detected from the content. The original name and the type sent by the client decide nothing. The extension follows from the detected type: `jpg` for `image/jpeg`.
+- The size of base64 is calculated before decoding, a file exactly at the limit passes. Decoding works in chunks and writes to a temporary file.
+- The temporary file is deleted with the last reference to the `AcceptedFile`, after an exception or a fatal error too. So an `AcceptedFile` cannot be serialized into a queue.
+- Store an accepted file with the profile that accepted it.
+
+`symfony/mime` detects types with `fileinfo`. List the types it returns, not the ones you expect:
+
+- A CSV is `text/csv` or `text/plain`, depending on its separators, columns and rows. Allow both. The extension of the second one is `txt`.
+- An office document whose archive has an unusual order of files is `application/zip`. Allowing that type allows any archive.
+- An SVG may contain scripts. Do not allow it for files from strangers that are served from your domain.
+
+`max_pixels` reads the dimensions from the header, the image is not decoded. HEIC and AVIF have their own reader, because `getimagesize()` fails for photos composed of more than 16 tiles. For them the largest image in the file counts. An image without readable dimensions is refused, for example an SVG without a size in pixels. Frames of an animation are not counted.
+
+### Path
+
+| Placeholder | Value |
+|---|---|
+| `{hash}` | 32 random hexadecimal characters |
+| `{hash:12}` | the first 12 of them, any number from 1 to 32 |
+| `{shard}` | the first 2 of them |
+| `{slug}` | slug of the original name without its extension, at most 100 characters, `file` when nothing is left |
+| any other, such as `{ownerId}` | passed to `store()` |
+
+```php
+// path: '{ownerId}/{recordId}'
+$upload->store($file, ['ownerId' => 5, 'recordId' => 12]); // 5/12.pdf
+```
+
+- Own values may contain only ASCII letters, digits, `-` and `_`, at most 100 characters. Anything else, a missing value and an unknown one throw an `InvalidUploadPathException`. Nothing is replaced silently, two owners could end up with one path.
+- An existing file is never overwritten, not even by two concurrent writers. With `{hash}` or `{shard}` in the template another hash is tried, otherwise `store()` throws a `FileAlreadyExistsException`.
+- There is no numbering such as `photo-2`: numbers of deleted files would be used again and cached under the old content. Use `{slug}-{hash:12}`.
+
+### Storage
+
+- New directories are writable by the group regardless of `umask`, so the web server and a console user of the same group can both manage them. Existing directories keep their permissions. Files follow `umask`.
+- `delete()` takes the path with the extension. A missing file is not an error. Emptied directories stay.
+- A path outside the directory throws an `InvalidUploadPathException`. That includes a symlink in it that leads elsewhere. The directory itself may be a symlink. Deleting a symlink leaves its target.
+
+### Exceptions
+
+All extend `Pierotto\SymfonyCore\Domain\Exception\UploadException`. Those the sender can fix also extend `RejectedFileException`:
+
+| Exception | Reason |
+|---|---|
+| `FileTooLargeException` | over `max_size` or a limit of PHP, `$maxBytes` is null for the limit of a form |
+| `EmptyFileException` | empty or not sent |
+| `IncompleteUploadException` | only a part arrived |
+| `InvalidBase64Exception` | not base64 |
+| `UnsupportedFileTypeException` | the detected `$mimeType` is not allowed |
+| `UnreadableImageException` | dimensions cannot be read |
+| `TooManyPixelsException` | over `max_pixels`, has `$width`, `$height` and `$maxPixels` |
+
+The others are `FileAlreadyExistsException`, `InvalidUploadPathException` and `FileStorageException` for a file or a directory that cannot be read or written.
 
 ## Clock
 
