@@ -4,6 +4,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 
 - a clock with date arithmetic that tests can freeze
 - a generic Doctrine repository that only reads
+- functions for working with text
 - exact decimal numbers and money
 
 ## Installation
@@ -16,7 +17,7 @@ composer require pierotto/symfony-core
 
 Without Symfony Flex, add `Pierotto\SymfonyCore\SymfonyCoreBundle` to `config/bundles.php`. It must be the first bundle when you set the [timezone](#timezone).
 
-`Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. `Infrastructure` holds the implementations to extend.
+`Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. The only exception is `symfony/string`, used inside [`Strings`](#strings). `Infrastructure` holds the implementations to extend.
 
 ## Timezone
 
@@ -102,6 +103,40 @@ class AppClock extends \Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock im
     // …
 }
 ```
+
+## Strings
+
+`Pierotto\SymfonyCore\Domain\Utils\Strings` wraps `symfony/string`, so an application does not use the component directly. Plain types go in and out:
+
+```php
+Strings::trimToNull("  \n");                     // null
+Strings::truncate('Příliš žluťoučký kůň', 10);   // 'Příliš…'
+Strings::slug('Příliš žluťoučký kůň');           // 'prilis-zlutoucky-kun'
+```
+
+| Method | Result | Non-breaking space |
+|---|---|---|
+| `isBlank(?string $text): bool` | true for null, an empty text and whitespace only | is whitespace |
+| `trimToNull(?string $text): ?string` | trimmed text, null when nothing is left | trimmed |
+| `length(string $text): int` | number of characters | counts as one |
+| `cut(string $text, int $limit): string` | the first `$limit` characters | kept |
+| `lower(string $text): string`, `upper(string $text): string` | changed case, diacritics included | kept |
+| `trimLower(string $text): string` | trimmed and lowercase | trimmed |
+| `collapseWhitespace(string $text): string` | trimmed, any run of whitespace is one ordinary space | becomes an ordinary space |
+| `removeWhitespace(string $text): string` | no whitespace at all | removed |
+| `truncate(string $text, int $limit): string` | whole words and `…`, at most `$limit` characters in total | does not separate words |
+| `ascii(string $text): string` | text without diacritics, `?` for a character with no equivalent | becomes an ordinary space |
+| `slug(string $text): string` | lowercase ASCII letters and digits joined by `-` | becomes `-` |
+
+- Every method throws an `InvalidUtf8Exception`, an `\InvalidArgumentException`, for invalid UTF-8.
+- A character is a Unicode code point, as in `mb_strlen()` and in a `VARCHAR(n)` column of a UTF-8 database. An emoji composed of several code points counts as several and `cut()` can split it.
+- Whitespace is all Unicode whitespace, the narrow non-breaking space included, plus the NUL byte and the byte order mark. Native `trim()` leaves a non-breaking space in place.
+- `truncate()` returns a text that fits unchanged. From a longer one it first trims the whitespace around it. When the first word does not fit, it is cut inside. A limit of 1 leaves only `…`.
+- `cut()` and `truncate()` return an empty text for a zero or negative limit.
+- `ascii()` and `slug()` give the same result with any locale, with and without the `intl` extension. The price is that they do not transliterate other scripts such as Cyrillic.
+- `slug()` returns an empty text when nothing is left, for example for an emoji alone. Check it before using the slug in a URL.
+
+For bytes, such as a size limit or binary data, use native `strlen()` and `substr()`.
 
 ## Money
 
