@@ -6,12 +6,12 @@ namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
 /**
  * HEIC and AVIF are boxes of ISO/IEC 14496-12: a length, a four-letter type and a content that may be more boxes.
- * ISO/IEC 23008-12 puts the dimensions of every image in the file into meta > iprp > ipco > ispe.
+ * ISO/IEC 23008-12 puts the properties of every image in the file into meta > iprp > ipco.
  * Works with bytes, so the string functions are native.
  *
  * @internal
  */
-final class HeifDimensions
+final class HeifProperties
 {
     private const int MAX_TOP_LEVEL_BOXES = 1000;
     private const int MAX_METADATA_BYTES = 4 * 1024 ** 2;
@@ -21,23 +21,86 @@ final class HeifDimensions
      *
      * @return array{int, int}|null
      */
-    public static function read(string $path): ?array
+    public static function dimensions(string $path): ?array
     {
         $largest = null;
-        foreach (self::metadata($path) as $metadata) {
-            foreach (self::children($metadata, 'iprp') as $properties) {
-                foreach (self::children($properties, 'ipco') as $container) {
-                    foreach (self::children($container, 'ispe') as $extent) {
-                        $dimensions = self::dimensions($extent);
-                        if (null !== $dimensions && (null === $largest || $dimensions[0] * $dimensions[1] > $largest[0] * $largest[1])) {
-                            $largest = $dimensions;
-                        }
-                    }
-                }
+        foreach (self::properties($path, 'ispe') as $extent) {
+            $dimensions = self::extent($extent);
+            if (null !== $dimensions && (null === $largest || $dimensions[0] * $dimensions[1] > $largest[0] * $largest[1])) {
+                $largest = $dimensions;
             }
         }
 
         return $largest;
+    }
+
+    /**
+     * The visible part of an image whose data are padded to whole blocks, before the rotation.
+     *
+     * @return array{int, int}|null null when nothing is cut off
+     */
+    public static function croppedDimensions(string $path): ?array
+    {
+        foreach (self::properties($path, 'clap') as $crop) {
+            if (\strlen($crop) >= 16 && self::integer($crop, 4) > 0 && self::integer($crop, 12) > 0) {
+                return [
+                    \max(1, \intdiv(self::integer($crop, 0), self::integer($crop, 4))),
+                    \max(1, \intdiv(self::integer($crop, 8), self::integer($crop, 12))),
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The rotation and the mirroring, which replace the orientation in EXIF.
+     *
+     * @return int the same transformation as a value of EXIF
+     */
+    public static function orientation(string $path): int
+    {
+        $turns = $mirror = null;
+        foreach (self::properties($path, 'irot') as $rotation) {
+            $turns ??= \ord($rotation) & 3;
+        }
+        foreach (self::properties($path, 'imir') as $mirroring) {
+            $mirror ??= \ord($mirroring) & 1;
+        }
+
+        // Quarter turns are counter-clockwise and come first. A mirror of 0 swaps the top and the bottom, 1 the sides.
+        $orientations = match ($mirror) {
+            null => [1, 8, 3, 6],
+            0 => [4, 5, 2, 7],
+            1 => [2, 7, 4, 5],
+        };
+
+        return $orientations[$turns ?? 0];
+    }
+
+    public static function colorProfile(string $path): ?string
+    {
+        foreach (self::properties($path, 'colr') as $color) {
+            if (\in_array(\substr($color, 0, 4), ['prof', 'rICC'], true)) {
+                return \substr($color, 4);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return iterable<string>
+     */
+    private static function properties(string $path, string $type): iterable
+    {
+        foreach (self::metadata($path) as $metadata) {
+            foreach (self::children($metadata, 'iprp') as $properties) {
+                foreach (self::children($properties, 'ipco') as $container) {
+                    yield from self::children($container, $type);
+                }
+            }
+        }
     }
 
     /**
@@ -111,7 +174,7 @@ final class HeifDimensions
     /**
      * @return array{int, int}|null
      */
-    private static function dimensions(string $extent): ?array
+    private static function extent(string $extent): ?array
     {
         if (\strlen($extent) < 12) {
             return null;

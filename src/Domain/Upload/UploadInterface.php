@@ -21,6 +21,7 @@ interface UploadInterface
      * @param array<string, int|string> $values values of the application's own placeholders in the path
      *
      * @throws FileAlreadyExistsException
+     * @throws RejectedFileException when an image that is processed cannot be decoded
      * @throws InvalidUploadPathException
      * @throws FileStorageException
      */

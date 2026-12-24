@@ -6,8 +6,11 @@ namespace Pierotto\SymfonyCore\Domain\Exception;
 
 final class UnreadableImageException extends RejectedFileException
 {
-    public function __construct()
+    /**
+     * @param string|null $reason message of the decoder, null when the dimensions in the header cannot be read
+     */
+    public function __construct(public readonly ?string $reason = null)
     {
-        parent::__construct('The dimensions of the image cannot be read.');
+        parent::__construct(null === $reason ? 'The dimensions of the image cannot be read.' : 'The image cannot be decoded.');
     }
 }

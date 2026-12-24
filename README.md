@@ -8,6 +8,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
 - accepting, checking and storing uploaded files
+- processing uploaded images and making their variants
 
 ## Installation
 
@@ -166,6 +167,110 @@ $upload->store($file, ['ownerId' => 5, 'recordId' => 12]); // 5/12.pdf
 - `delete()` takes the path with the extension. A missing file is not an error. Emptied directories stay.
 - A path outside the directory throws an `InvalidUploadPathException`. That includes a symlink in it that leads elsewhere. The directory itself may be a symlink. Deleting a symlink leaves its target.
 
+### Images
+
+With an `image` section, `store()` saves a processed original and `ImageVariantsInterface` makes smaller variants of it. Needs `intervention/image` 4.4 and the PHP extension `imagick` or `gd`:
+
+```bash
+composer require intervention/image:^4.4
+```
+
+```yaml
+symfony_core:
+    uploads:
+        avatar:
+            # … the options above, max_pixels is required
+            image:
+                max_width: 4000
+                formats: [original, webp, avif]
+                variants:
+                    list: { width: 500, scales: [1, 2] }
+                    detail: { width: 1600, height: 1200 }
+```
+
+```php
+public function __construct(
+    #[Target('avatar')] private UploadInterface $avatarUpload,
+    #[Target('avatar')] private ImageVariantsInterface $avatarVariants,
+) {
+}
+
+$stored = $this->avatarUpload->store($file);
+// Now or later in a queue, the path is all it needs.
+$this->avatarVariants->make($stored->path);
+
+$image = $this->avatarVariants->find($stored->path);
+$image->width; // of the original, also height
+foreach ($image->variants as $variant) {
+    $variant->path; // avatar/3f/3f9c…_list@2x.webp
+    $variant->width; // 1000, also height, name, scale and format
+    $variant->format->mimeType(); // image/webp
+}
+
+$this->avatarUpload->delete($stored->path); // the variants too
+```
+
+| Option | Value | Default |
+|---|---|---|
+| `driver` | `imagick` or `gd` | `imagick` |
+| `format` | `jpeg`, `png`, `webp` or `avif`, converts every original | null, keeps the format |
+| `max_width`, `max_height` | larger originals are shrunk | null |
+| `keep_original` | stores the original untouched, **with its metadata such as the GPS position** | false |
+| `quality` | 1 to 100 for `jpeg`, `webp` and `avif` | 85, 80 and 60 |
+| `variant_path` | [template](#variants) without an extension | `{path}_{variant}{scale}` |
+| `formats` | formats of the variants, `original` is the one of the original | `[original]` |
+| `skip_full_size` | does not make a variant with the dimensions of the original | false |
+| `variants` | by name: `width`, `height`, `scales`, `formats` instead of those above | none |
+
+None of them can use an environment variable.
+
+#### Original
+
+- It is turned according to EXIF, or to the rotation inside HEIC and AVIF, and loses all metadata: EXIF with the position, XMP, IPTC and comments. `StoredFile` describes the processed file, so its size, type and extension may differ from the accepted one.
+- HEIC becomes JPEG. Transparent areas become white in JPEG.
+- Colours are converted to sRGB and saved without a profile, also from Display P3, Adobe RGB and CMYK. The depth is 8 bits. A PNG with a palette becomes a full-colour one, which may be larger.
+- Only the first frame of an animation is kept.
+- An image that cannot be decoded throws an `UnreadableImageException` from `store()`. The end of a JPEG may be missing, both libraries fill it with grey.
+- Files of other types, such as a PDF, are stored as they are and have no variants. GIF, SVG, TIFF, BMP and other images that are not processed must have a profile of their own.
+
+#### Variants
+
+| Placeholder | Value |
+|---|---|
+| `{path}` | path of the original without its extension |
+| `{folder}` | folder of the original, only when `path` ends with a fixed name such as `{hash}/original` |
+| `{variant}` | name of the variant |
+| `{scale}` | empty for the scale 1, `@2x` for 2, up to `@4x` |
+
+- `width` and `height` are a box the image fits into, nothing is cropped. Without both the variant has the full size.
+- Nothing is enlarged. A smaller original gives a variant of its own dimensions, or none with `skip_full_size`. A scale over 1 is made only when the original is large enough for it.
+- `make()` makes only the missing files, `make($path, overwrite: true)` all of them. Use the second one after a change of the quality or dimensions.
+- `make()` may be repeated, interrupted and run twice at once. Each file appears complete or not at all.
+- When a variant fails, the others are still made. Then an `ImageVariantsException` with the `$failures` is thrown, so a queue tries again and only the failed ones remain.
+- An original deleted or replaced before the end throws a `StoredFileNotFoundException` and leaves no new files. In a queue this one and an `UnreadableImageException` are not worth another attempt, unless your application replaces files under the same path.
+- `find()` returns only existing files and reads their headers each time. It is null when the original is missing or is not an image.
+
+Two images never share a variant, so `store()` refuses some paths:
+
+- A name that could be a variant of another image, such as `photo_thumb` next to `photo`, throws an `InvalidUploadPathException`. Choose a separator the names cannot contain: `{slug}` never has `_`, and `{slug}-{hash:12}` is safe with any.
+- Images that differ only in the extension, and a path where some variants are left, throw a `FileAlreadyExistsException`. Delete the previous image first.
+
+`delete()` removes the variants of the configured names in all formats and scales, also those no longer configured. Files made under another name or `variant_path` stay, because they could belong to another original. Delete them before you change the configuration. The same applies to originals stored before you added this section: check that none is named like a variant of another one.
+
+#### Drivers
+
+| | `imagick` | `gd` |
+|---|---|---|
+| HEIC | read | refused when the container is built |
+| Colour profiles | all | matrix ones, such as Display P3 and Adobe RGB, others are read as sRGB |
+| CMYK | converted by its profile | converted without it |
+| Animated WebP | the first frame | `UnreadableImageException` |
+
+- The container build checks the configuration and the library. The extension and its codecs are tried when they are used first, `accept()` included, because the container may be built on another machine. A missing one throws an `ImageProcessingException` that names it. ImageMagick may list HEIC and still not decode it: on Debian and Ubuntu it needs `libheif-plugin-libde265`, and `libheif-plugin-aomenc` to write AVIF.
+- Only the decoder of the detected type runs, whatever the content claims to be. `max_pixels` is checked in the header and again after decoding.
+- While it reads an image, ImageMagick is limited to its dimensions. That limit belongs to the whole process, so it is returned right after. A thread-safe PHP, where other threads would see it, keeps the limits of the server. Set the limits of memory in its `policy.xml`.
+- GD counts into `memory_limit`, about 8 bytes for a pixel. An image over it throws an `ImageProcessingException` instead of a fatal error.
+
 ### Exceptions
 
 All extend `Pierotto\SymfonyCore\Domain\Exception\UploadException`. Those the sender can fix also extend `RejectedFileException`:
@@ -177,10 +282,19 @@ All extend `Pierotto\SymfonyCore\Domain\Exception\UploadException`. Those the se
 | `IncompleteUploadException` | only a part arrived |
 | `InvalidBase64Exception` | not base64 |
 | `UnsupportedFileTypeException` | the detected `$mimeType` is not allowed |
-| `UnreadableImageException` | dimensions cannot be read |
+| `UnreadableImageException` | dimensions cannot be read, or the image cannot be decoded, then with a `$reason` for the log |
 | `TooManyPixelsException` | over `max_pixels`, has `$width`, `$height` and `$maxPixels` |
 
-The others are `FileAlreadyExistsException`, `InvalidUploadPathException` and `FileStorageException` for a file or a directory that cannot be read or written.
+The others:
+
+| Exception | Reason |
+|---|---|
+| `FileAlreadyExistsException` | the path is taken |
+| `InvalidUploadPathException` | the path is not allowed |
+| `FileStorageException` | a file or a directory cannot be read or written |
+| `ImageProcessingException` | the server cannot process the image |
+| `ImageVariantsException` | some variants failed, `$failures` has an exception for each path |
+| `StoredFileNotFoundException` | `make()` did not find the original |
 
 ## Clock
 

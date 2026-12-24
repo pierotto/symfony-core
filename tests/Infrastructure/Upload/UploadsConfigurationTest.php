@@ -8,19 +8,29 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pierotto\SymfonyCore\Domain\Exception\FileTooLargeException;
 use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
+use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
+use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Upload\Fixture\UnknownProfileConsumer;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Upload\Fixture\UploadConsumer;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Upload\Fixture\UploadKernel;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Upload\Fixture\VariantsConsumer;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 
+/**
+ * @phpstan-import-type ProfileConfig from UploadProfile
+ */
 final class UploadsConfigurationTest extends TestCase
 {
     private const string SIZE_ENV = 'SYMFONY_CORE_TEST_UPLOAD_SIZE';
     private const string PIXELS_ENV = 'SYMFONY_CORE_TEST_UPLOAD_PIXELS';
     private const string DIRECTORY_ENV = 'SYMFONY_CORE_TEST_UPLOAD_DIRECTORY';
     private const array PROFILE = ['max_size' => 7, 'mime_types' => ['text/plain'], 'directory' => '/tmp/uploads', 'path' => '{hash}'];
+
+    private const array IMAGE_PROFILE = ['max_size' => '1M', 'mime_types' => ['image/jpeg', 'image/png'], 'max_pixels' => 1000, 'directory' => '/tmp/uploads', 'path' => '{hash}'];
 
     private string $directory;
 
@@ -137,6 +147,7 @@ final class UploadsConfigurationTest extends TestCase
         foreach ([null, '', '/a', 'a/', 'a//b', '../a', 'a/../b', './a', '{hash}.jpg', '{hash', '{hash:0}', '{hash:33}', '{slug:5}', '{}', '{a-b}', 'a b', "a\n", '%env(' . self::SIZE_ENV . ')%'] as $path) {
             yield 'path ' . \var_export($path, true) => ['path', $path];
         }
+        yield 'image with an environment variable' => ['image', ['variant_path' => '%env(' . self::SIZE_ENV . ')%']];
         foreach ([[], ['image/*'], ['jpg'], [null], ['image/unknown'], ['%env(' . self::SIZE_ENV . ')%']] as $mimeTypes) {
             yield 'mime_types ' . \var_export($mimeTypes, true) => ['mime_types', $mimeTypes];
         }
@@ -183,6 +194,91 @@ final class UploadsConfigurationTest extends TestCase
         yield ['my photo'];
     }
 
+    public function testVariantsHaveTheSameTargetAsTheUpload(): void
+    {
+        $profile = [
+            ...self::IMAGE_PROFILE,
+            'directory' => $this->directory,
+            'image' => ['variants' => ['small' => ['width' => 10]]],
+        ];
+        $consumer = $this->boot(['uploads' => ['avatar' => $profile, 'product-photo' => self::PROFILE]], VariantsConsumer::class)->getContainer()->get(VariantsConsumer::class);
+        \assert($consumer instanceof VariantsConsumer);
+
+        $file = $consumer->avatarUpload->accept(UploadSource::path(__DIR__ . '/Fixture/image.jpg'));
+        $path = $consumer->avatarUpload->store($file)->path;
+        $consumer->avatarVariants->make($path);
+
+        $variants = $consumer->avatarVariants->find($path)->variants ?? [];
+        self::assertCount(1, $variants);
+        self::assertSame(['small', 1, 10], [$variants[0]->name, $variants[0]->scale, $variants[0]->width]);
+    }
+
+    /**
+     * @param array<string, mixed> $image
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('invalidImages')]
+    public function testRefusesInvalidConfigurationOfImages(string $message, array $image, array $options = []): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($message);
+
+        // Building a whole kernel for each of them would take a minute.
+        $profiles = [['avatar' => [...self::IMAGE_PROFILE, 'image' => $image, ...$options]]];
+        /** @var array<string, ProfileConfig> $config */
+        $config = new Processor()->process(UploadsExtension::node()->getNode(true), $profiles);
+        UploadsExtension::register($config, new ContainerBuilder());
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: array<string, mixed>, 2?: array<string, mixed>}>
+     */
+    public static function invalidImages(): iterable
+    {
+        yield 'unknown driver' => ['uploads.avatar.image.driver', ['driver' => 'vips']];
+        yield 'unknown format' => ['avatar.image.format', ['format' => 'gif']];
+        yield 'unknown format of variants' => ['avatar.image.formats', ['formats' => ['jpg']]];
+        yield 'quality over 100' => ['avatar.image.quality.jpeg', ['quality' => ['jpeg' => 101]]];
+        yield 'quality of a lossless format' => ['"png"', ['quality' => ['png' => 80]]];
+        yield 'zero width' => ['avatar.image.variants.a.width', ['variants' => ['a' => ['width' => 0]]]];
+        yield 'zero scale' => ['avatar.image.variants.a.scales', ['variants' => ['a' => ['width' => 5, 'scales' => [0]]]]];
+
+        yield 'no limit of pixels' => ['needs "max_pixels"', [], ['max_pixels' => null]];
+        yield 'no image among the types' => ['needs at least one type of image', [], ['mime_types' => ['application/pdf']]];
+        yield 'an image that is not processed' => ['cannot process image/gif', [], ['mime_types' => ['image/jpeg', 'image/gif']]];
+        yield 'HEIC with GD' => ['does not read image/heic', ['driver' => 'gd'], ['mime_types' => ['image/jpeg', 'image/heic']]];
+        yield 'a changed original that is kept' => ['image.keep_original" cannot be combined', ['keep_original' => true, 'max_width' => 100]];
+
+        foreach (['', '{variant}', '{path}', '{path}{folder}{variant}', '{variant}/{path}', '/{path}_{variant}', '../{path}_{variant}', '{path}_{variant}.jpg/', '{path}_{variant}_{hash}', '{path}_{variant}{variant}'] as $template) {
+            yield 'variant_path ' . $template => ['image.variant_path" must be', ['variant_path' => $template]];
+        }
+        yield 'a folder shared by originals' => ['may use {folder} only', ['variant_path' => '{folder}/{variant}'], ['path' => '{ownerId}/{hash}']];
+        yield 'invalid name' => ['must have a name of ASCII', ['variants' => ['a b' => ['width' => 5]]]];
+        yield 'scales without a placeholder' => ['need {scale}', ['variant_path' => '{path}_{variant}', 'variants' => ['a' => ['width' => 5, 'scales' => [1, 2]]]]];
+        yield 'scales without dimensions' => ['need "width" or "height"', ['variants' => ['a' => ['scales' => [2]]]]];
+        yield 'a variant that is always skipped' => ['would always skip it', ['skip_full_size' => true, 'variants' => ['a' => []]]];
+
+        $folder = ['variant_path' => '{folder}/{variant}', 'variants' => ['original' => ['width' => 5]]];
+        yield 'the path of the original' => ['same path as the original', $folder, ['path' => '{hash}/original']];
+        yield 'the path of some originals' => ['same path as the original', [...$folder, 'formats' => ['jpeg']], ['path' => '{hash}/original']];
+        yield 'the path of a kept original' => ['same path as the original', [...$folder, 'formats' => ['jpeg'], 'keep_original' => true], ['path' => '{hash}/original']];
+    }
+
+    public function testAVariantMayBeNamedLikeAnOriginalInAnotherFormat(): void
+    {
+        $image = ['format' => 'jpeg', 'variant_path' => '{folder}/{variant}', 'formats' => ['webp'], 'variants' => ['original' => []]];
+
+        $container = $this->boot(['uploads' => ['avatar' => [...self::IMAGE_PROFILE, 'path' => '{hash}/original', 'image' => $image]]])->getContainer();
+
+        self::assertTrue($container->hasParameter('symfony_core.uploads'));
+    }
+
+    public function testNeedsInterventionImageOnlyWithTheImageSection(): void
+    {
+        self::assertStringContainsString('composer require intervention/image', $this->bootWithout('Intervention\\Image\\', 'image'));
+        self::assertSame('booted', $this->bootWithout('Intervention\\Image\\', 'configured'));
+    }
+
     public function testRegistersNothingWithoutProfiles(): void
     {
         $container = $this->boot([])->getContainer();
@@ -192,13 +288,13 @@ final class UploadsConfigurationTest extends TestCase
 
     public function testNeedsSymfonyMimeOnlyWithAProfile(): void
     {
-        self::assertStringContainsString('composer require symfony/mime', $this->bootWithoutMime('configured'));
-        self::assertSame('booted', $this->bootWithoutMime());
+        self::assertStringContainsString('composer require symfony/mime', $this->bootWithout('Symfony\\Component\\Mime\\', 'configured'));
+        self::assertSame('booted', $this->bootWithout('Symfony\\Component\\Mime\\'));
     }
 
-    private function bootWithoutMime(string ...$arguments): string
+    private function bootWithout(string $namespace, string ...$arguments): string
     {
-        $command = [\PHP_BINARY, __DIR__ . '/Fixture/boot_without_mime.php', ...$arguments];
+        $command = [\PHP_BINARY, __DIR__ . '/Fixture/boot_without.php', $namespace, ...$arguments];
         \exec(\implode(' ', \array_map(\escapeshellarg(...), $command)) . ' 2>&1', $output);
 
         return \implode("\n", $output);

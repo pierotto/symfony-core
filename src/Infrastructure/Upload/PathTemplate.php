@@ -25,10 +25,12 @@ final readonly class PathTemplate
     private const int SLUG_LENGTH = 100;
     private const string EMPTY_SLUG = 'file';
 
+    private const array PATTERNS = ['hash' => '[0-9a-f]{32}', 'shard' => '[0-9a-f]{2}', 'slug' => '[a-z0-9]+(?:-[a-z0-9]+)*'];
+
     /** @var list<string> */
     private array $valueNames;
 
-    public function __construct(private string $template)
+    public function __construct(public string $template)
     {
         \preg_match_all('/\{(\w+)\}/', $template, $matches);
         $this->valueNames = \array_values(\array_diff(\array_unique($matches[1]), ['hash', 'shard', 'slug']));
@@ -42,6 +44,32 @@ final readonly class PathTemplate
     public function isRandom(): bool
     {
         return \str_contains($this->template, '{hash') || \str_contains($this->template, '{shard}');
+    }
+
+    /**
+     * Whether an original could have this path, without the extension.
+     */
+    public function matches(string $path): bool
+    {
+        $pattern = \preg_replace_callback(
+            '/\{(\w+)(?::(\d+))?\}|[^{]+/',
+            static fn (array $matches): string => match (true) {
+                isset($matches[2]) => '[0-9a-f]{' . $matches[2] . '}',
+                isset($matches[1]) => self::PATTERNS[$matches[1]] ?? '[A-Za-z0-9_-]{1,100}',
+                default => \preg_quote($matches[0], '~'),
+            },
+            $this->template,
+        );
+
+        return 1 === \preg_match('~\A' . $pattern . '\z~', $path);
+    }
+
+    /**
+     * @return string|null name of the file when it is the same for all originals in different folders
+     */
+    public function fixedName(): ?string
+    {
+        return 1 === \preg_match('~/([^/{}]+)\z~', $this->template, $matches) ? $matches[1] : null;
     }
 
     /**

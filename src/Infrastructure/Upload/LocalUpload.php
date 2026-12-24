@@ -28,6 +28,7 @@ final readonly class LocalUpload implements UploadInterface
     private MimeTypes $mimeTypes;
     private PathTemplate $pathTemplate;
     private LocalDirectory $localDirectory;
+    private ?ImageOriginals $imageOriginals;
 
     public function __construct(private UploadProfile $uploadProfile)
     {
@@ -35,6 +36,7 @@ final readonly class LocalUpload implements UploadInterface
         $this->mimeTypes = new MimeTypes();
         $this->pathTemplate = new PathTemplate($uploadProfile->path);
         $this->localDirectory = new LocalDirectory($uploadProfile->directory);
+        $this->imageOriginals = null === $uploadProfile->image ? null : new ImageOriginals($uploadProfile, $uploadProfile->image);
     }
 
     public function accept(UploadSource $source): AcceptedFile
@@ -48,15 +50,20 @@ final readonly class LocalUpload implements UploadInterface
             $this->assertDimensions($path, $mimeType, $this->uploadProfile->maxPixels);
         }
 
+        $this->imageOriginals?->assertSupported($mimeType);
+
         return new AcceptedFile($path, $mimeType, $this->mimeTypes->getExtensions($mimeType)[0], $size, $source->originalName, $temporaryFile);
     }
 
     public function store(AcceptedFile $file, array $values = []): StoredFile
     {
+        $file = $this->imageOriginals?->process($file) ?? $file;
+
         for ($attempt = 1;; ++$attempt) {
             $path = $this->pathTemplate->render($file->originalName, $values);
 
             try {
+                $this->imageOriginals?->assertFree($path . '.' . $file->extension);
                 $this->localDirectory->create($path . '.' . $file->extension, $file->path, $file->size);
             } catch (FileAlreadyExistsException $exception) {
                 if (!$this->pathTemplate->isRandom() || self::MAX_ATTEMPTS === $attempt) {
@@ -73,6 +80,7 @@ final readonly class LocalUpload implements UploadInterface
     public function delete(string $path): void
     {
         $this->localDirectory->delete($path);
+        $this->imageOriginals?->deleteVariants($path);
     }
 
     private function realPath(string $path): string
