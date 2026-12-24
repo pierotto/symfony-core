@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
-use Intervention\Image\Direction;
 use Pierotto\SymfonyCore\Domain\Upload\ImageFormat;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Mime\MimeTypes;
@@ -74,11 +73,6 @@ final readonly class ImageProfile
      */
     public function assertFits(string $name, array $mimeTypes, PathTemplate $path): void
     {
-        // Version 3 does not have this one.
-        if (!\enum_exists(Direction::class)) {
-            throw self::invalid($name, '', 'needs intervention/image 4.4. Run "composer require intervention/image:^4.4"');
-        }
-
         if ([] !== $refused = \array_intersect($mimeTypes, ImageType::NOT_PROCESSED)) {
             throw self::invalid($name, '', \sprintf('cannot process %s, accept it in a profile of its own', \implode(', ', $refused)));
         }

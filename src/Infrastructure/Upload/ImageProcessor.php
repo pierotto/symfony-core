@@ -4,15 +4,6 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
-use Intervention\Image\Drivers\Imagick\Driver;
-use Intervention\Image\Encoders\AvifEncoder;
-use Intervention\Image\Encoders\JpegEncoder;
-use Intervention\Image\Encoders\PngEncoder;
-use Intervention\Image\Encoders\WebpEncoder;
-use Intervention\Image\ImageManager;
-use Intervention\Image\Interfaces\ExceptionInterface;
-use Intervention\Image\Interfaces\ImageInterface;
-use Intervention\Image\Interfaces\ImageManagerInterface;
 use Pierotto\SymfonyCore\Domain\Exception\ImageProcessingException;
 use Pierotto\SymfonyCore\Domain\Exception\TooManyPixelsException;
 use Pierotto\SymfonyCore\Domain\Exception\UnreadableImageException;
@@ -20,7 +11,7 @@ use Pierotto\SymfonyCore\Domain\Exception\UploadException;
 use Pierotto\SymfonyCore\Domain\Upload\ImageFormat;
 
 /**
- * The only class that calls intervention/image. None of its types or exceptions leaves the package.
+ * Turns, resizes and encodes images that {@see ImageDecoder} decoded.
  *
  * @internal
  */
@@ -31,15 +22,11 @@ final class ImageProcessor
     /** @var array<string, true> */
     private static array $supported = [];
 
-    private readonly ImageManagerInterface $imageManager;
-
     /**
-     * @param array<string, int> $quality by the value of the format
+     * @param array<string, int> $quality by the value of the format, a lossless one has none
      */
     public function __construct(private readonly array $quality)
     {
-        // The image comes decoded and is turned here, ImageMagick knows the orientation only for some formats.
-        $this->imageManager = ImageManager::usingDriver(Driver::class, autoOrientation: false, decodeAnimation: false, strip: true);
     }
 
     /**
@@ -57,7 +44,7 @@ final class ImageProcessor
         }
 
         foreach ($formats as $format) {
-            $this->assertWorks('write', $format->mimeType(), fn () => $this->encode($this->canvas(), $format));
+            $this->assertWorks('write', $format->mimeType(), fn () => $this->encode(self::canvas(), $format));
         }
 
         foreach (\array_intersect_key(ImageResources::CODEC_CHECKS, \array_flip($mimeTypes)) as $mimeType => $path) {
@@ -70,39 +57,64 @@ final class ImageProcessor
      * @throws TooManyPixelsException
      * @throws ImageProcessingException
      */
-    public function open(string $path, string $mimeType, int $maxPixels): ImageInterface
+    public function open(string $path, string $mimeType, int $maxPixels): \Imagick
     {
         $dimensions = ImageDimensions::read($path, $mimeType) ?? throw new UnreadableImageException();
         self::assertPixels($dimensions[0], $dimensions[1], $maxPixels);
 
-        return $this->guarded(function () use ($path, $mimeType, $dimensions, $maxPixels): ImageInterface {
-            $image = $this->imageManager->decode(ImageDecoder::decode($path, $mimeType, $dimensions));
-            // The decoder has the last word, the header may lie.
-            self::assertPixels($image->width(), $image->height(), $maxPixels);
+        $image = ImageDecoder::decode($path, $mimeType, $dimensions);
+        // The decoder has the last word, the header may lie.
+        self::assertPixels($image->getImageWidth(), $image->getImageHeight(), $maxPixels);
 
-            return self::upright($image, ExifOrientation::read($path, $mimeType));
-        });
+        return self::guarded(static fn (): \Imagick => self::upright($image, ExifOrientation::read($path, $mimeType)));
     }
 
-    public function resized(ImageInterface $image, int $width, int $height): ImageInterface
+    /**
+     * Leaves the given image as it is.
+     *
+     * @throws ImageProcessingException
+     */
+    public function resized(\Imagick $image, int $width, int $height): \Imagick
     {
-        return $image->width() === $width && $image->height() === $height
-            ? $image
+        if ($image->getImageWidth() === $width && $image->getImageHeight() === $height) {
+            return $image;
+        }
+
+        return self::guarded(static function () use ($image, $width, $height): \Imagick {
             // Clones share the pixels until one of them changes.
-            : $this->guarded(static fn (): ImageInterface => (clone $image)->resize($width, $height));
+            $resized = clone $image;
+            $resized->scaleImage($width, $height);
+
+            return $resized;
+        });
     }
 
     /**
      * @throws ImageProcessingException
      */
-    public function encode(ImageInterface $image, ImageFormat $format): string
+    public function encode(\Imagick $image, ImageFormat $format): string
     {
-        return $this->guarded(fn (): string => $image->encode(match ($format) {
-            ImageFormat::Jpeg => new JpegEncoder($this->quality[$format->value]),
-            ImageFormat::Png => new PngEncoder(),
-            ImageFormat::Webp => new WebpEncoder($this->quality[$format->value]),
-            ImageFormat::Avif => new AvifEncoder($this->quality[$format->value]),
-        })->toString());
+        return self::guarded(function () use ($image, $format): string {
+            $output = clone $image;
+
+            if (ImageFormat::Jpeg === $format) {
+                // A PNG may bring a background of its own.
+                $output->setImageBackgroundColor('white');
+                $output->setImageAlphaChannel(\Imagick::ALPHACHANNEL_REMOVE);
+            }
+
+            $quality = $this->quality[$format->value] ?? null;
+            if (null !== $quality) {
+                // JPEG and WebP read the quality of the image, AVIF only the other one.
+                $output->setImageCompressionQuality($quality);
+                $output->setCompressionQuality($quality);
+            }
+
+            // Plain "png" would choose a palette or greys by the content.
+            $output->setImageFormat(ImageFormat::Png === $format ? 'png32' : $format->value);
+
+            return $output->getImageBlob();
+        });
     }
 
     private function assertWorks(string $verb, string $mimeType, \Closure $try): void
@@ -121,9 +133,14 @@ final class ImageProcessor
         self::$supported[$key] = true;
     }
 
-    private function canvas(): ImageInterface
+    private static function canvas(): \Imagick
     {
-        return $this->guarded(fn (): ImageInterface => $this->imageManager->createImage(self::SAMPLE_SIZE, self::SAMPLE_SIZE));
+        return self::guarded(static function (): \Imagick {
+            $image = new \Imagick();
+            $image->newImage(self::SAMPLE_SIZE, self::SAMPLE_SIZE, 'white');
+
+            return $image;
+        });
     }
 
     private static function assertPixels(int $width, int $height, int $maxPixels): void
@@ -133,18 +150,24 @@ final class ImageProcessor
         }
     }
 
-    private static function upright(ImageInterface $image, int $orientation): ImageInterface
+    private static function upright(\Imagick $image, int $orientation): \Imagick
     {
-        return match ($orientation) {
-            2 => $image->flip(),
-            3 => $image->rotate(180),
-            4 => $image->rotate(180)->flip(),
-            5 => $image->rotate(90)->flip(),
-            6 => $image->rotate(90),
-            7 => $image->rotate(270)->flip(),
-            8 => $image->rotate(270),
-            default => $image,
+        $angle = match ($orientation) {
+            3, 4 => 180,
+            5, 6 => 90,
+            7, 8 => 270,
+            default => 0,
         };
+
+        if ($angle > 0) {
+            $image->rotateImage('white', $angle);
+        }
+
+        if (\in_array($orientation, [2, 4, 5, 7], true)) {
+            $image->flopImage();
+        }
+
+        return $image;
     }
 
     /**
@@ -154,14 +177,12 @@ final class ImageProcessor
      *
      * @return T
      */
-    private function guarded(\Closure $process): mixed
+    private static function guarded(\Closure $process): mixed
     {
         try {
             return $process();
-        } catch (ExceptionInterface|\ImagickException|\ImagickPixelException $exception) {
-            $reason = $exception->getPrevious()?->getMessage() ?? $exception->getMessage();
-
-            throw new ImageProcessingException('The image cannot be processed: ' . $reason);
+        } catch (\ImagickException $exception) {
+            throw new ImageProcessingException('The image cannot be processed: ' . $exception->getMessage());
         }
     }
 }

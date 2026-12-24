@@ -55,7 +55,10 @@ final class ImageDecoder
                 self::convertToSrgb($imagick);
                 $imagick->setImageDepth(self::COLOR_BITS);
                 $imagick->stripImage();
-                $imagick->setImagePage(0, 0, 0, 0);
+                // AVIF would store the orientation again.
+                $imagick->setImageOrientation(\Imagick::ORIENTATION_UNDEFINED);
+                // The prefix would decide the format of the output too.
+                $imagick->setFilename('');
 
                 return $imagick;
             });

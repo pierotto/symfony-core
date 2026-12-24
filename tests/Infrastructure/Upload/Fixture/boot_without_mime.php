@@ -8,22 +8,17 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Filesystem\Filesystem;
 
 $loader = require \dirname(__DIR__, 4) . '/vendor/autoload.php';
-\assert($loader instanceof ClassLoader && isset($argv[1]));
-[, $namespace] = $argv;
+\assert($loader instanceof ClassLoader);
 
 $loader->unregister();
-\spl_autoload_register(static function (string $class) use ($loader, $namespace): void {
-    if (!\str_starts_with($class, $namespace)) {
+\spl_autoload_register(static function (string $class) use ($loader): void {
+    if (!\str_starts_with($class, 'Symfony\\Component\\Mime\\')) {
         $loader->loadClass($class);
     }
 });
 
 $profile = ['max_size' => '5M', 'mime_types' => ['image/png'], 'directory' => '/tmp/uploads', 'path' => '{hash}'];
-$kernel = new UploadKernel(match ($argv[2] ?? null) {
-    'configured' => ['uploads' => ['avatar' => $profile]],
-    'image' => ['uploads' => ['avatar' => [...$profile, 'max_pixels' => 1000, 'image' => []]]],
-    default => [],
-});
+$kernel = new UploadKernel('configured' === ($argv[1] ?? null) ? ['uploads' => ['avatar' => $profile]] : []);
 // A cached container would skip the build this script is about.
 new Filesystem()->remove($kernel->getCacheDir());
 

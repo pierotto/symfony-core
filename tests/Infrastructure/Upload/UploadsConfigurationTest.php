@@ -272,12 +272,6 @@ final class UploadsConfigurationTest extends TestCase
         self::assertTrue($container->hasParameter('symfony_core.uploads'));
     }
 
-    public function testNeedsInterventionImageOnlyWithTheImageSection(): void
-    {
-        self::assertStringContainsString('composer require intervention/image', $this->bootWithout('Intervention\\Image\\', 'image'));
-        self::assertSame('booted', $this->bootWithout('Intervention\\Image\\', 'configured'));
-    }
-
     public function testRegistersNothingWithoutProfiles(): void
     {
         $container = $this->boot([])->getContainer();
@@ -287,13 +281,13 @@ final class UploadsConfigurationTest extends TestCase
 
     public function testNeedsSymfonyMimeOnlyWithAProfile(): void
     {
-        self::assertStringContainsString('composer require symfony/mime', $this->bootWithout('Symfony\\Component\\Mime\\', 'configured'));
-        self::assertSame('booted', $this->bootWithout('Symfony\\Component\\Mime\\'));
+        self::assertStringContainsString('composer require symfony/mime', $this->bootWithoutMime('configured'));
+        self::assertSame('booted', $this->bootWithoutMime());
     }
 
-    private function bootWithout(string $namespace, string ...$arguments): string
+    private function bootWithoutMime(string ...$arguments): string
     {
-        $command = [\PHP_BINARY, __DIR__ . '/Fixture/boot_without.php', $namespace, ...$arguments];
+        $command = [\PHP_BINARY, __DIR__ . '/Fixture/boot_without_mime.php', ...$arguments];
         \exec(\implode(' ', \array_map(\escapeshellarg(...), $command)) . ' 2>&1', $output);
 
         return \implode("\n", $output);

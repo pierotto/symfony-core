@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Upload;
 
-use Intervention\Image\Interfaces\ImageInterface;
 use Pierotto\SymfonyCore\Domain\Exception\ImageProcessingException;
 use Pierotto\SymfonyCore\Domain\Exception\ImageVariantsException;
 use Pierotto\SymfonyCore\Domain\Exception\InvalidUploadPathException;
@@ -122,7 +121,7 @@ final readonly class LocalImageVariants implements ImageVariantsInterface
      *
      * @return array<string, UploadException> failures by the path of the variant
      */
-    private function makeFiles(ImageInterface $image, array $dimensions, array $files, string $original, string $version, string $path): array
+    private function makeFiles(\Imagick $image, array $dimensions, array $files, string $original, string $version, string $path): array
     {
         try {
             $resized = $this->imageProcessor->resized($image, ...$dimensions);

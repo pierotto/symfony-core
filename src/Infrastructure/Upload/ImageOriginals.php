@@ -49,7 +49,7 @@ final readonly class ImageOriginals
 
         $this->assertSupported($file->mimeType);
         $image = $this->imageProcessor->open($file->path, $file->mimeType, (int) $this->uploadProfile->maxPixels);
-        [$width, $height] = VariantProfile::fit($image->width(), $image->height(), $this->imageProfile->maxWidth, $this->imageProfile->maxHeight);
+        [$width, $height] = VariantProfile::fit($image->getImageWidth(), $image->getImageHeight(), $this->imageProfile->maxWidth, $this->imageProfile->maxHeight);
         $content = $this->imageProcessor->encode($this->imageProcessor->resized($image, $width, $height), $format);
 
         return self::temporary($content, $format, $file->originalName);

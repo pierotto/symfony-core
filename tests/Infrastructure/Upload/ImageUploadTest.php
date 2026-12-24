@@ -241,16 +241,20 @@ final class ImageUploadTest extends TestCase
     {
         $image = new \Imagick();
         $image->newImage(40, 40, 'transparent');
+        $image->setImageBackgroundColor('black');
         $draw = new \ImagickDraw();
         $draw->setFillColor('rgba(0, 0, 255, 0.5)');
         $draw->rectangle(20, 0, 39, 39);
         $image->drawImage($draw);
+        $content = ImageSample::encode($image, 'png32');
+        self::assertStringContainsString('bKGD', $content);
         $profile = $this->profile(['formats' => self::FORMATS, 'variants' => ['small' => ['width' => 20]]]);
 
-        $stored = $this->store($profile, ImageSample::encode($image, 'png32'));
+        $stored = $this->store($profile, $content);
         new LocalImageVariants($profile)->make($stored->path);
 
         self::assertSame('png', $stored->extension);
+        $this->assertColor($this->store($this->profile(['format' => 'jpeg']), $content)->path, 5, 20, [255, 255, 255], 1.0);
         foreach (self::FORMATS as $format) {
             $path = $stored->pathWithoutExtension . '_small.' . ImageFormat::from($format)->extension();
             if ('jpeg' === $format) {
@@ -315,6 +319,74 @@ final class ImageUploadTest extends TestCase
         foreach (['jpeg', 'png'] as $format) {
             $this->assertColor($this->store($this->profile(), ImageSample::encode($image, $format))->path, 10, 10, [100, 100, 100], 1.0);
         }
+    }
+
+    /**
+     * ImageMagick writes the orientation it remembers into AVIF, where viewers would turn it once more.
+     */
+    #[DataProvider('formats')]
+    public function testWritesATurnedPhotoInEveryFormat(string $format): void
+    {
+        $output = ImageFormat::from($format);
+        $stored = $this->store($this->profile(['format' => $format]), ImageSample::oriented('jpeg', 6));
+        $path = $this->directory . '/' . $stored->path;
+
+        self::assertSame($output->mimeType(), \mime_content_type($path));
+        self::assertSame([ImageSample::WIDTH, ImageSample::HEIGHT], ImageDimensions::displayed($path, $output->mimeType()));
+        $this->assertQuadrants($stored->path, ImageSample::WIDTH, ImageSample::HEIGHT);
+        self::assertSame(ImageFormat::Png === $output, (bool) new \Imagick($path)->getImageAlphaChannel());
+    }
+
+    #[DataProvider('lossyFormats')]
+    public function testUsesTheQuality(string $format): void
+    {
+        if ('webp' === $format && \Imagick::getVersion()['versionNumber'] < 0x700) {
+            self::markTestSkipped('ImageMagick 6.9.12 ignores the quality of WebP.');
+        }
+
+        $sizes = [];
+        foreach ([10, 60, 100] as $quality) {
+            $sizes[] = $this->store($this->profile(['format' => $format, 'quality' => [$format => $quality]]), $this->noise())->size;
+        }
+
+        self::assertGreaterThan(1.5 * $sizes[0], $sizes[1]);
+        self::assertGreaterThan(1.5 * $sizes[1], $sizes[2]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function lossyFormats(): iterable
+    {
+        yield 'jpeg' => ['jpeg'];
+        yield 'webp' => ['webp'];
+        yield 'avif' => ['avif'];
+    }
+
+    public function testWebpOfTheHighestQualityIsLossless(): void
+    {
+        $stored = $this->store($this->profile(['format' => 'webp', 'quality' => ['webp' => 100]]), $this->noise());
+
+        // The lossy one is "VP8 " or "VP8X".
+        self::assertSame('VP8L', \substr($this->read($stored->path), 12, 4));
+    }
+
+    public function testWritesEveryPngInFullColor(): void
+    {
+        $grey = new \Imagick();
+        $grey->newImage(20, 10, 'rgb(100, 100, 100)');
+
+        $content = $this->read($this->store($this->profile(), ImageSample::encode($grey, 'png'))->path);
+
+        // The depth and the type of colours, 6 is red, green, blue and alpha.
+        self::assertSame("\x08\x06", \substr($content, 24, 2));
+    }
+
+    public function testWritesEightBitsForEachColor(): void
+    {
+        $stored = $this->store($this->profile(['format' => 'avif']), ImageSample::encode(ImageSample::quadrants(), 'png48'));
+
+        self::assertSame(8, new \Imagick($this->directory . '/' . $stored->path)->getImageDepth());
     }
 
     #[DataProvider('damagedImages')]

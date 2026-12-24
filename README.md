@@ -169,11 +169,7 @@ $upload->store($file, ['ownerId' => 5, 'recordId' => 12]); // 5/12.pdf
 
 ### Images
 
-With an `image` section, `store()` saves a processed original and `ImageVariantsInterface` makes smaller variants of it. Needs `intervention/image` 4.4 and the PHP extension `imagick`:
-
-```bash
-composer require intervention/image:^4.4
-```
+With an `image` section, `store()` saves a processed original and `ImageVariantsInterface` makes smaller variants of it. Needs the PHP extension `imagick`:
 
 ```yaml
 symfony_core:
@@ -258,7 +254,8 @@ Two images never share a variant, so `store()` refuses some paths:
 
 #### Server
 
-- The container build checks the configuration and the library. The extension and the codecs of ImageMagick are tried when they are used first, `accept()` included, because the container may be built on another machine. A missing one throws an `ImageProcessingException` that names it. ImageMagick may list HEIC and still not decode it: on Debian and Ubuntu it needs `libheif-plugin-libde265`, and `libheif-plugin-aomenc` to write AVIF.
+- The container build checks the configuration. The extension and the codecs of ImageMagick are tried when they are used first, `accept()` included, because the container may be built on another machine. A missing one throws an `ImageProcessingException` that names it. ImageMagick may list HEIC and still not decode it: on Debian and Ubuntu it needs `libheif-plugin-libde265`, and `libheif-plugin-aomenc` to write AVIF.
+- Use ImageMagick 7. Version 6.9.12, which Ubuntu 24.04 has, works too but ignores the `quality` of WebP.
 - Only the decoder of the detected type runs, whatever the content claims to be. `max_pixels` is checked in the header and again after decoding.
 - While it reads an image, ImageMagick is limited to its dimensions, for HEIC and AVIF with a margin for their tiles. That limit belongs to the whole process, so it is returned right after. A thread-safe PHP, where other threads would see it, keeps the limits of the server. Set the limits of memory in its `policy.xml`.
 
