@@ -8,6 +8,8 @@ use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
+use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
+use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
 use Psr\Clock\ClockInterface as PsrClockInterface;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -18,10 +20,14 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 
+/**
+ * @phpstan-import-type ProfileConfig from UploadProfile
+ */
 final class SymfonyCoreBundle extends AbstractBundle
 {
     private const string TIMEZONE_PARAMETER = 'symfony_core.timezone';
     private const string SMTP_TIMEOUT_PARAMETER = 'symfony_core.smtp_timeout';
+    private const string UPLOADS_PARAMETER = 'symfony_core.uploads';
 
     public function configure(DefinitionConfigurator $definition): void
     {
@@ -37,6 +43,7 @@ final class SymfonyCoreBundle extends AbstractBundle
                     ->example('5')
                     ->defaultNull()
                 ->end()
+                ->append(UploadsExtension::node())
             ->end();
     }
 
@@ -52,6 +59,7 @@ final class SymfonyCoreBundle extends AbstractBundle
     {
         $this->applyTimezone();
         $this->assertValidSmtpTimeout();
+        $this->assertValidUploads();
     }
 
     /**
@@ -70,7 +78,7 @@ final class SymfonyCoreBundle extends AbstractBundle
     }
 
     /**
-     * @param array{timezone: scalar|null, smtp_timeout: scalar|null} $config
+     * @param array{timezone: scalar|null, smtp_timeout: scalar|null, uploads: array<string, ProfileConfig>} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
@@ -80,6 +88,8 @@ final class SymfonyCoreBundle extends AbstractBundle
 
         $container->parameters()->set(self::TIMEZONE_PARAMETER, $config['timezone']);
         $container->parameters()->set(self::SMTP_TIMEOUT_PARAMETER, $config['smtp_timeout']);
+        $container->parameters()->set(self::UPLOADS_PARAMETER, $config['uploads']);
+        UploadsExtension::register($config['uploads'], $builder);
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class);
@@ -143,5 +153,15 @@ final class SymfonyCoreBundle extends AbstractBundle
         }
 
         throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a positive number of seconds.', \var_export($timeout, true), self::SMTP_TIMEOUT_PARAMETER));
+    }
+
+    private function assertValidUploads(): void
+    {
+        /** @var array<string, ProfileConfig> $profiles */
+        $profiles = $this->container?->getParameter(self::UPLOADS_PARAMETER) ?? [];
+
+        foreach ($profiles as $name => $config) {
+            UploadProfile::fromConfig($name, $config);
+        }
     }
 }

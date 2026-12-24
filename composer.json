@@ -6,7 +6,8 @@
         "bundle",
         "clock",
         "doctrine",
-        "repository"
+        "repository",
+        "upload"
     ],
     "type": "symfony-bundle",
     "license": "MIT",
@@ -26,6 +27,8 @@
         "symfony/clock": "^8.1",
         "symfony/config": "^8.1",
         "symfony/dependency-injection": "^8.1",
+        "symfony/filesystem": "^8.1",
+        "symfony/http-foundation": "^8.1",
         "symfony/http-kernel": "^8.1",
         "symfony/string": "^8.1"
     },
@@ -36,11 +39,13 @@
         "symfony/doctrine-bridge": "^8.1",
         "symfony/framework-bundle": "^8.1",
         "symfony/mailer": "^8.1",
+        "symfony/mime": "^8.1",
         "symfony/uid": "^8.1"
     },
     "suggest": {
         "ext-intl": "To format money for a locale",
-        "symfony/mailer": "To limit how long SMTP waits for a silent server"
+        "symfony/mailer": "To limit how long SMTP waits for a silent server",
+        "symfony/mime": "To accept and store uploaded files"
     },
     "autoload": {
         "psr-4": {
