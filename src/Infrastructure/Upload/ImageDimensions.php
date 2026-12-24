@@ -11,14 +11,20 @@ namespace Pierotto\SymfonyCore\Infrastructure\Upload;
  */
 final class ImageDimensions
 {
-    private const array HEIF_TYPES = [
-        'image/avif',
-        'image/avif-sequence',
-        'image/heic',
-        'image/heic-sequence',
-        'image/heif',
-        'image/heif-sequence',
-    ];
+    /**
+     * @return array{int, int}|null width and height as a viewer shows them, cropped and turned
+     */
+    public static function displayed(string $path, string $mimeType): ?array
+    {
+        if (\in_array($mimeType, ImageType::HEIF_CONTAINER, true)) {
+            return HeifProperties::displayedDimensions($path);
+        }
+
+        $dimensions = self::read($path, $mimeType);
+        $isOnItsSide = ExifOrientation::read($path, $mimeType) >= 5;
+
+        return null !== $dimensions && $isOnItsSide ? [$dimensions[1], $dimensions[0]] : $dimensions;
+    }
 
     /**
      * @return array{int, int}|null width and height in pixels
@@ -26,8 +32,8 @@ final class ImageDimensions
     public static function read(string $path, string $mimeType): ?array
     {
         // getimagesize() gives up on images composed of more than 16 tiles, which photos from phones are.
-        if (\in_array($mimeType, self::HEIF_TYPES, true)) {
-            return HeifDimensions::read($path);
+        if (\in_array($mimeType, ImageType::HEIF_CONTAINER, true)) {
+            return HeifProperties::dimensions($path);
         }
 
         /** @var array<int|string, int|string>|false $size */

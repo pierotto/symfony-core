@@ -29,8 +29,10 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
-          extensions: intl
+          extensions: imagick, intl
           tools: flex
+      # Without it ImageMagick lists HEIC but cannot decode it.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libheif-plugin-libde265
       - run: composer validate --strict
       - run: composer update --no-interaction --no-progress
       - run: composer test

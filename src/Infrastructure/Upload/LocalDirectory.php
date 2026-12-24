@@ -77,6 +77,58 @@ final readonly class LocalDirectory
     }
 
     /**
+     * Replaces the file at once, so a reader sees either the old or the new content.
+     */
+    public function write(string $path, string $content): void
+    {
+        $this->assertRelative($path);
+        \clearstatcache(true);
+
+        try {
+            $root = $this->realPath($this->directory);
+            $target = Path::join($root, $path);
+            $this->createFoldersInside($root, Path::getDirectory($target));
+
+            // dumpFile() would write to the target of the symlink, wherever it is.
+            if ($this->isLink($target)) {
+                throw new InvalidUploadPathException('The path leads to a symlink.');
+            }
+
+            $this->filesystem->dumpFile($target, $content);
+        } catch (IOException $exception) {
+            throw new FileStorageException(\sprintf('The file "%s" cannot be written.', $path), previous: $exception);
+        }
+    }
+
+    public function exists(string $path): bool
+    {
+        $this->assertRelative($path);
+        \clearstatcache(true);
+
+        try {
+            return $this->filesystem->exists($this->directory . '/' . $path) || $this->isLink($this->directory . '/' . $path);
+        } catch (IOException) {
+            // The path is too long for any file.
+            return false;
+        }
+    }
+
+    /**
+     * @return string|null absolute path of an existing file, null when there is none
+     */
+    public function locate(string $path): ?string
+    {
+        if (!$this->exists($path) || !\is_file($this->directory . '/' . $path)) {
+            return null;
+        }
+
+        $file = $this->realPath($this->directory . '/' . $path);
+        $this->assertInside($this->realPath($this->directory), $file);
+
+        return $file;
+    }
+
+    /**
      * Filesystem::copy() and dumpFile() overwrite the target, so the file is opened and copied natively.
      */
     private function copyToNewFile(string $sourcePath, string $target, int $size): void
@@ -128,7 +180,7 @@ final readonly class LocalDirectory
     {
         $realPath = $this->filesystem->readlink($folder, canonicalize: true) ?? '';
 
-        return '' !== $realPath ? $realPath : throw new FileStorageException(\sprintf('The directory "%s" does not exist.', $folder));
+        return '' !== $realPath ? $realPath : throw new FileStorageException(\sprintf('The path "%s" does not exist.', $folder));
     }
 
     private function isLink(string $path): bool

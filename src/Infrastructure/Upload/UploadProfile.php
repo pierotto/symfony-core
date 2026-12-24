@@ -12,7 +12,9 @@ use Symfony\Component\Filesystem\Path;
 /**
  * @internal
  *
- * @phpstan-type ProfileConfig array{max_size: scalar|null, mime_types: list<scalar|null>, max_pixels: scalar|null, directory: scalar|null, path: scalar|null}
+ * @phpstan-import-type ImageConfig from ImageProfile
+ *
+ * @phpstan-type ProfileConfig array{max_size: scalar|null, mime_types: list<scalar|null>, max_pixels: scalar|null, directory: scalar|null, path: scalar|null, image?: ImageConfig}
  */
 final readonly class UploadProfile
 {
@@ -27,6 +29,7 @@ final readonly class UploadProfile
         public ?int $maxPixels,
         public string $directory,
         public string $path,
+        public ?ImageProfile $image,
     ) {
     }
 
@@ -41,6 +44,7 @@ final readonly class UploadProfile
             null === $config['max_pixels'] ? null : self::positiveInt($config['max_pixels']) ?? throw self::invalid($name, 'max_pixels', $config['max_pixels'], 'a positive whole number'),
             self::directory($config['directory']) ?? throw self::invalid($name, 'directory', $config['directory'], 'an absolute path'),
             (string) $config['path'],
+            isset($config['image']) ? ImageProfile::fromConfig($name, $config['image']) : null,
         );
     }
 

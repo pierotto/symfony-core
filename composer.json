@@ -33,6 +33,7 @@
         "symfony/string": "^8.1"
     },
     "require-dev": {
+        "ext-imagick": "*",
         "nesbot/carbon": "^3.8",
         "phpunit/phpunit": "^13.0",
         "pierotto/dev-standards": "^1.0",
@@ -43,6 +44,7 @@
         "symfony/uid": "^8.1"
     },
     "suggest": {
+        "ext-imagick": "To process uploaded images",
         "ext-intl": "To format money for a locale",
         "symfony/mailer": "To limit how long SMTP waits for a silent server",
         "symfony/mime": "To accept and store uploaded files"
