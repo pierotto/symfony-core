@@ -6,6 +6,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - a generic Doctrine repository that only reads
 - functions for working with text and numbers
 - exact decimal numbers and money
+- a timeout for SMTP servers that do not respond
 
 ## Installation
 
@@ -47,6 +48,30 @@ Bundles boot in this order and `FrameworkBundle` already creates loggers. Monolo
 - Code that runs before the kernel boots, or without it, still has the timezone from `php.ini`.
 - Calls of `date_default_timezone_set()` in `public/index.php` and `bin/console` can be deleted.
 - Doctrine stores a `datetime` without its timezone. Another timezone than the one the data was written in shifts the existing values.
+
+## SMTP timeout
+
+A mail server that accepts the connection and stays silent blocks the sender for PHP's `default_socket_timeout`, 60 seconds by default. With `symfony/mailer` installed, set a shorter limit for all SMTP transports:
+
+```yaml
+# config/packages/symfony_core.yaml
+symfony_core:
+    smtp_timeout: 5 # seconds, or '%env(float:SMTP_TIMEOUT)%'
+```
+
+It covers `smtp` and `smtps`, every transport in `framework.mailer`, every server inside `failover` and `roundrobin`, and SMTP transports of third-party bridges such as Gmail. Transports that send over an HTTP API are left alone.
+
+- A `timeout` in the DSN wins: `smtp://localhost:25?timeout=20`. Symfony 8.1 ignores it on its own, with this option set it works there too.
+- The limit applies to each wait, for the connection and for every response, not to sending as a whole. With `failover` each silent server takes its own.
+- Without the option nothing changes.
+- A value that is not a positive number stops the boot with an `InvalidConfigurationException`, an environment variable included. It is read when the kernel boots. A text that `float:` or `int:` cannot convert fails there too, with Symfony's own exception.
+- Without `symfony/mailer`, or with `framework.mailer` disabled, the container build fails with an `InvalidConfigurationException`. The transport `null://null` is fine. For an environment with the mailer disabled, unset the option:
+
+```yaml
+when@test:
+    symfony_core:
+        smtp_timeout: ~
+```
 
 ## Clock
 

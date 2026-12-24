@@ -7,6 +7,7 @@ namespace Pierotto\SymfonyCore;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
+use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
 use Psr\Clock\ClockInterface as PsrClockInterface;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -20,6 +21,7 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 final class SymfonyCoreBundle extends AbstractBundle
 {
     private const string TIMEZONE_PARAMETER = 'symfony_core.timezone';
+    private const string SMTP_TIMEOUT_PARAMETER = 'symfony_core.smtp_timeout';
 
     public function configure(DefinitionConfigurator $definition): void
     {
@@ -30,7 +32,17 @@ final class SymfonyCoreBundle extends AbstractBundle
                     ->example('Europe/Prague')
                     ->defaultNull()
                 ->end()
+                ->scalarNode('smtp_timeout')
+                    ->info('Seconds SMTP waits for a connection and for each response, unless the DSN has its own timeout. Null keeps the default of Symfony.')
+                    ->example('5')
+                    ->defaultNull()
+                ->end()
             ->end();
+    }
+
+    public function build(ContainerBuilder $container): void
+    {
+        $container->addCompilerPass(new SmtpTimeoutPass(self::SMTP_TIMEOUT_PARAMETER));
     }
 
     /**
@@ -38,17 +50,8 @@ final class SymfonyCoreBundle extends AbstractBundle
      */
     public function boot(): void
     {
-        $timezone = $this->container?->getParameter(self::TIMEZONE_PARAMETER);
-
-        if (null === $timezone) {
-            return;
-        }
-
-        // PHP reports an unknown timezone with a notice only, the exception replaces it.
-        // @phpstan-ignore ddd.timezoneOutsideClock (this is where the configured timezone is applied)
-        if (!\is_string($timezone) || !@\date_default_timezone_set($timezone)) {
-            throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a timezone identifier such as "Europe/Prague".', \json_encode($timezone, \JSON_UNESCAPED_SLASHES), self::TIMEZONE_PARAMETER));
-        }
+        $this->applyTimezone();
+        $this->assertValidSmtpTimeout();
     }
 
     /**
@@ -67,7 +70,7 @@ final class SymfonyCoreBundle extends AbstractBundle
     }
 
     /**
-     * @param array{timezone: scalar|null} $config
+     * @param array{timezone: scalar|null, smtp_timeout: scalar|null} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
@@ -76,6 +79,7 @@ final class SymfonyCoreBundle extends AbstractBundle
         }
 
         $container->parameters()->set(self::TIMEZONE_PARAMETER, $config['timezone']);
+        $container->parameters()->set(self::SMTP_TIMEOUT_PARAMETER, $config['smtp_timeout']);
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class);
@@ -113,5 +117,31 @@ final class SymfonyCoreBundle extends AbstractBundle
         }
 
         throw new InvalidConfigurationException(\sprintf('"%s" is set, so "%s" must be the first bundle in config/bundles.php. Bundles boot in that order and FrameworkBundle already creates loggers, which would keep the previous timezone of PHP.', self::TIMEZONE_PARAMETER, self::class));
+    }
+
+    private function applyTimezone(): void
+    {
+        $timezone = $this->container?->getParameter(self::TIMEZONE_PARAMETER);
+
+        if (null === $timezone) {
+            return;
+        }
+
+        // PHP reports an unknown timezone with a notice only, the exception replaces it.
+        // @phpstan-ignore ddd.timezoneOutsideClock (this is where the configured timezone is applied)
+        if (!\is_string($timezone) || !@\date_default_timezone_set($timezone)) {
+            throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a timezone identifier such as "Europe/Prague".', \json_encode($timezone, \JSON_UNESCAPED_SLASHES), self::TIMEZONE_PARAMETER));
+        }
+    }
+
+    private function assertValidSmtpTimeout(): void
+    {
+        $timeout = $this->container?->getParameter(self::SMTP_TIMEOUT_PARAMETER);
+
+        if (null === $timeout || (\is_numeric($timeout) && $timeout > 0 && \is_finite((float) $timeout))) {
+            return;
+        }
+
+        throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a positive number of seconds.', \var_export($timeout, true), self::SMTP_TIMEOUT_PARAMETER));
     }
 }
