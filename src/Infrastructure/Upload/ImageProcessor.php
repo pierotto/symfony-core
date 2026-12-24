@@ -60,7 +60,7 @@ final class ImageProcessor
             $this->assertWorks('write', $format->mimeType(), fn () => $this->encode($this->canvas(), $format));
         }
 
-        foreach (\array_intersect_key(ImageType::SAMPLES, \array_flip($mimeTypes)) as $mimeType => $path) {
+        foreach (\array_intersect_key(ImageResources::CODEC_CHECKS, \array_flip($mimeTypes)) as $mimeType => $path) {
             $this->assertWorks('read', $mimeType, static fn () => ImageDecoder::decode($path, $mimeType, [self::SAMPLE_SIZE, self::SAMPLE_SIZE]));
         }
     }

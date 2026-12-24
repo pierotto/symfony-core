@@ -21,6 +21,7 @@ use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDecoder;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageDimensions;
 use Pierotto\SymfonyCore\Infrastructure\Upload\ImageProcessor;
+use Pierotto\SymfonyCore\Infrastructure\Upload\ImageResources;
 use Pierotto\SymfonyCore\Infrastructure\Upload\LocalImageVariants;
 use Pierotto\SymfonyCore\Infrastructure\Upload\LocalUpload;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
@@ -294,7 +295,7 @@ final class ImageUploadTest extends TestCase
         foreach (['display-p3', 'adobe-rgb'] as $profile) {
             foreach (self::FORMATS as $format) {
                 $image = ImageSample::quadrants();
-                $image->profileImage('icc', self::fixture('../../../../src/Infrastructure/Upload/Resources/srgb.icc'));
+                $image->profileImage('icc', new Filesystem()->readFile(ImageResources::SRGB_PROFILE));
                 $image->profileImage('icc', self::fixture($profile . '.icc'));
                 $contents[$profile . ' ' . $format] = ImageSample::encode($image, $format);
             }

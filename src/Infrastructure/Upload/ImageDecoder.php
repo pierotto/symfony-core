@@ -15,7 +15,6 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 final class ImageDecoder
 {
-    private const string SRGB_PROFILE = __DIR__ . '/Resources/srgb.icc';
     private const int COLOR_BITS = 8;
     private const int BLOCK_SIZE = 64;
 
@@ -139,7 +138,7 @@ final class ImageDecoder
     {
         if ([] !== $imagick->getImageProfiles('icc', false)) {
             try {
-                $imagick->profileImage('icc', new Filesystem()->readFile(self::SRGB_PROFILE));
+                $imagick->profileImage('icc', new Filesystem()->readFile(ImageResources::SRGB_PROFILE));
             } catch (\ImagickException) {
                 // A damaged profile says nothing about the colours, browsers ignore it too.
                 $imagick->removeImageProfile('icc');

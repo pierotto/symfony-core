@@ -25,15 +25,6 @@ final class ImageType
         'image/avif', 'image/avif-sequence', 'image/heic', 'image/heic-sequence', 'image/heif', 'image/heif-sequence',
     ];
 
-    /**
-     * Files of 16 × 16 pixels to try the decoders that are often packaged separately.
-     */
-    public const array SAMPLES = [
-        'image/avif' => __DIR__ . '/Resources/sample.avif',
-        'image/heic' => __DIR__ . '/Resources/sample.heic',
-        'image/heif' => __DIR__ . '/Resources/sample.heic',
-    ];
-
     public const array HEIF_EXTENSIONS = ['heic', 'heif'];
 
     /**
