@@ -9,5 +9,7 @@ namespace Pierotto\SymfonyCore\Domain\Timestamp;
  */
 interface CreatedAtInterface
 {
+    public function getCreatedAt(): ?\DateTimeImmutable;
+
     public function setCreatedAt(\DateTimeImmutable $createdAt): void;
 }

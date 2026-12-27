@@ -391,9 +391,19 @@ class Article implements CreatedAtInterface, UpdatedAtInterface
     #[ORM\Column(type: Types::INTEGER)]
     private int $views = 0;
 
+    public function getCreatedAt(): \DateTimeImmutable
+    {
+        return $this->createdAt;
+    }
+
     public function setCreatedAt(\DateTimeImmutable $createdAt): void
     {
         $this->createdAt = $createdAt;
+    }
+
+    public function getUpdatedAt(): ?\DateTimeImmutable
+    {
+        return $this->updatedAt;
     }
 
     public function setUpdatedAt(\DateTimeImmutable $updatedAt): void
@@ -402,6 +412,8 @@ class Article implements CreatedAtInterface, UpdatedAtInterface
     }
 }
 ```
+
+The interfaces declare the getters as `?\DateTimeImmutable`. Leave the null out, as `getCreatedAt()` does here, when the entity always has the value.
 
 | Implements | On `persist()` | On an edit |
 |---|---|---|
