@@ -4,6 +4,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 
 - a clock with date arithmetic that tests can freeze
 - a generic Doctrine repository that only reads
+- the time of creation and of the last edit filled in by itself
 - functions for working with text and numbers
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
@@ -339,6 +340,50 @@ class AppClock extends \Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock im
     // …
 }
 ```
+
+## Timestamps
+
+An entity that implements an interface from `Pierotto\SymfonyCore\Domain\Timestamp` gets its times when Doctrine saves it. They come from the [clock](#clock), so tests can freeze them. The columns and the methods stay in your entity:
+
+```php
+#[ORM\Entity]
+class Article implements CreatedAtInterface, UpdatedAtInterface
+{
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
+    private \DateTimeImmutable $createdAt;
+
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $updatedAt = null;
+
+    #[NotAnEdit]
+    #[ORM\Column(type: Types::INTEGER)]
+    private int $views = 0;
+
+    public function setCreatedAt(\DateTimeImmutable $createdAt): void
+    {
+        $this->createdAt = $createdAt;
+    }
+
+    public function setUpdatedAt(\DateTimeImmutable $updatedAt): void
+    {
+        $this->updatedAt = $updatedAt;
+    }
+}
+```
+
+| Implements | On `persist()` | On an edit |
+|---|---|---|
+| `CreatedAtInterface` | `createdAt` | nothing |
+| `UpdatedAtInterface` | `updatedAt` | `updatedAt` |
+| both | `createdAt`, `updatedAt` stays null until the first edit | `updatedAt` |
+
+- A value set before `persist()` is overwritten. To keep one, for example in an import, set it after. `updatedAt` then lasts until the next edit.
+- `#[NotAnEdit]` marks a property whose change is not an edit. When nothing else changed, `updatedAt` stays. On an embedded object it covers all its columns, inside its class a single one.
+- A change of a many-to-many collection is an edit of the entity that owns it. An item removed and added again is not. After `clear()`, or with a new collection in the property, Doctrine writes all the rows again, so that is an edit even with the same items.
+- Items of a one-to-many collection are records of their own, adding or replacing them does not touch the parent.
+- When an `onFlush` listener of yours changes only a many-to-many collection, it must run before the one of the package, otherwise `updatedAt` stays. The order does not matter for fields.
+- DQL and SQL updates bypass Doctrine's events, so they set nothing.
+- An entity without these interfaces gets no times. The package listens to `preUpdate` though, so Doctrine computes the changes of every updated entity once more before it saves them. A field that an `onFlush` listener changed without `recomputeSingleEntityChangeSet()` is then saved, without a `preUpdate` listener it would not be.
 
 ## Strings
 
