@@ -13,8 +13,14 @@ final class RecordingLogger extends AbstractLogger
      */
     public array $exceptionLevels = [];
 
+    /**
+     * @var list<array{mixed, string, mixed[]}>
+     */
+    public array $records = [];
+
     public function log(mixed $level, string|\Stringable $message, array $context = []): void
     {
+        $this->records[] = [$level, (string) $message, $context];
         if (isset($context['exception'])) {
             $this->exceptionLevels[] = $level;
         }

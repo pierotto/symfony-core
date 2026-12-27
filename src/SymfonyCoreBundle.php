@@ -8,6 +8,7 @@ use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
+use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunPass;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
 use Psr\Clock\ClockInterface as PsrClockInterface;
@@ -27,6 +28,7 @@ final class SymfonyCoreBundle extends AbstractBundle
 {
     private const string TIMEZONE_PARAMETER = 'symfony_core.timezone';
     private const string SMTP_TIMEOUT_PARAMETER = 'symfony_core.smtp_timeout';
+    private const string SCHEDULER_MAX_DELAY_PARAMETER = 'symfony_core.scheduler_max_delay';
     private const string UPLOADS_PARAMETER = 'symfony_core.uploads';
 
     public function configure(DefinitionConfigurator $definition): void
@@ -43,6 +45,11 @@ final class SymfonyCoreBundle extends AbstractBundle
                     ->example('5')
                     ->defaultNull()
                 ->end()
+                ->scalarNode('scheduler_max_delay')
+                    ->info('Seconds a scheduled task may be late, a later one is skipped. Null runs every missed task, as Symfony does.')
+                    ->example('3600')
+                    ->defaultNull()
+                ->end()
                 ->append(UploadsExtension::node())
             ->end();
     }
@@ -50,6 +57,8 @@ final class SymfonyCoreBundle extends AbstractBundle
     public function build(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new SmtpTimeoutPass(self::SMTP_TIMEOUT_PARAMETER));
+        // After Symfony removes the services of a scheduler it cannot run.
+        $container->addCompilerPass(new MissedRunPass(self::SCHEDULER_MAX_DELAY_PARAMETER), priority: -8);
     }
 
     /**
@@ -59,6 +68,7 @@ final class SymfonyCoreBundle extends AbstractBundle
     {
         $this->applyTimezone();
         $this->assertValidSmtpTimeout();
+        $this->assertValidSchedulerMaxDelay();
         $this->assertValidUploads();
     }
 
@@ -78,7 +88,7 @@ final class SymfonyCoreBundle extends AbstractBundle
     }
 
     /**
-     * @param array{timezone: scalar|null, smtp_timeout: scalar|null, uploads: array<string, ProfileConfig>} $config
+     * @param array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, uploads: array<string, ProfileConfig>} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
@@ -88,6 +98,7 @@ final class SymfonyCoreBundle extends AbstractBundle
 
         $container->parameters()->set(self::TIMEZONE_PARAMETER, $config['timezone']);
         $container->parameters()->set(self::SMTP_TIMEOUT_PARAMETER, $config['smtp_timeout']);
+        $container->parameters()->set(self::SCHEDULER_MAX_DELAY_PARAMETER, $config['scheduler_max_delay']);
         $container->parameters()->set(self::UPLOADS_PARAMETER, $config['uploads']);
         UploadsExtension::register($config['uploads'], $builder);
         $container->services()
@@ -153,6 +164,17 @@ final class SymfonyCoreBundle extends AbstractBundle
         }
 
         throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a positive number of seconds.', \var_export($timeout, true), self::SMTP_TIMEOUT_PARAMETER));
+    }
+
+    private function assertValidSchedulerMaxDelay(): void
+    {
+        $maxDelay = $this->container?->getParameter(self::SCHEDULER_MAX_DELAY_PARAMETER);
+
+        if (null === $maxDelay || (!\is_bool($maxDelay) && false !== \filter_var($maxDelay, \FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]))) {
+            return;
+        }
+
+        throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a positive whole number of seconds.', \var_export($maxDelay, true), self::SCHEDULER_MAX_DELAY_PARAMETER));
     }
 
     private function assertValidUploads(): void
