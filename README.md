@@ -499,8 +499,20 @@ class OrderRepository extends AbstractGenericRepository implements OrderReposito
 
 - `findOneOrNull(int|string $id)` returns null for an unknown identifier and for a malformed UUID or ULID.
 - `findOne(int|string $id)` throws `EntityNotFoundException` for the same. Its message names neither the class nor the identifier.
-- Both let Doctrine's `ConversionException` through when the row exists but a column holds a value its type cannot read.
+- `findByIds(array $ids)` returns the rows that exist, each once. Unknown and malformed identifiers are skipped, an empty list makes no query.
+- All three let Doctrine's `ConversionException` through when the row exists but a column holds a value its type cannot read.
 - `findAll()`
+
+The result of `findByIds()` has no order and its keys mean nothing, not even when they look like a list. Repositories that already have their own `findByIds(array $ids): array` keep it, whether it returns a list or a map by identifier. When callers need a more precise type, declare it in the interface of the repository:
+
+```php
+/**
+ * @param list<int> $ids
+ *
+ * @return list<OrderInterface>
+ */
+public function findByIds(array $ids): array;
+```
 
 Pass an `int` when the key is an integer. MySQL and SQLite read the text `12abc` as 12, so validate such input before it gets here.
 
