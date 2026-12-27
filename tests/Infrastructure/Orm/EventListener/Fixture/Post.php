@@ -45,6 +45,10 @@ class Post implements CreatedAtInterface, UpdatedAtInterface
     #[ORM\JoinTable(name: 'post_suggested_label')]
     public Collection $suggestedLabels;
 
+    /** @var Collection<int, Comment> */
+    #[ORM\OneToMany(targetEntity: Comment::class, mappedBy: 'post', cascade: ['persist', 'remove'])]
+    public Collection $comments;
+
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $createdAt;
 
@@ -57,6 +61,7 @@ class Post implements CreatedAtInterface, UpdatedAtInterface
         $this->statistics = new Statistics();
         $this->labels = new ArrayCollection();
         $this->suggestedLabels = new ArrayCollection();
+        $this->comments = new ArrayCollection();
     }
 
     public function getCreatedAt(): \DateTimeImmutable

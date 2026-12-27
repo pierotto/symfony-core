@@ -377,11 +377,13 @@ class Article implements CreatedAtInterface, UpdatedAtInterface
 | `UpdatedAtInterface` | `updatedAt` | `updatedAt` |
 | both | `createdAt`, `updatedAt` stays null until the first edit | `updatedAt` |
 
-- A value set before `persist()` is overwritten. To keep one, for example in an import, set it after.
-- `#[NotAnEdit]` marks a property whose change is not an edit. When nothing else changed, `updatedAt` stays. On an embedded object it covers all its columns.
-- A change of a many-to-many collection is an edit of the entity that owns it. Items of a one-to-many collection are records of their own, adding one does not touch the parent.
+- A value set before `persist()` is overwritten. To keep one, for example in an import, set it after. `updatedAt` then lasts until the next edit.
+- `#[NotAnEdit]` marks a property whose change is not an edit. When nothing else changed, `updatedAt` stays. On an embedded object it covers all its columns, inside its class a single one.
+- A change of a many-to-many collection is an edit of the entity that owns it. An item removed and added again is not. After `clear()`, or with a new collection in the property, Doctrine writes all the rows again, so that is an edit even with the same items.
+- Items of a one-to-many collection are records of their own, adding or replacing them does not touch the parent.
+- When an `onFlush` listener of yours changes only a many-to-many collection, it must run before the one of the package, otherwise `updatedAt` stays. The order does not matter for fields.
 - DQL and SQL updates bypass Doctrine's events, so they set nothing.
-- An entity without these interfaces is left alone.
+- An entity without these interfaces gets no times. The package listens to `preUpdate` though, so Doctrine computes the changes of every updated entity once more before it saves them. A field that an `onFlush` listener changed without `recomputeSingleEntityChangeSet()` is then saved, without a `preUpdate` listener it would not be.
 
 ## Strings
 

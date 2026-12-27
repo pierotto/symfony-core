@@ -10,8 +10,10 @@ use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\EventListener\Fixture\Comment;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\EventListener\Fixture\Label;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\EventListener\Fixture\LogEntry;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\EventListener\Fixture\Playlist;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\EventListener\Fixture\Post;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\EventListener\Fixture\Setting;
 use Pierotto\SymfonyCore\Tests\TestKernel;
@@ -43,6 +45,7 @@ final class TimestampListenerTest extends KernelTestCase
         $this->post = new Post();
         $this->post->labels->add($this->label());
         $this->post->suggestedLabels->add($this->label());
+        $this->post->comments->add(new Comment($this->post));
         $entityManager->persist($this->post);
         $entityManager->flush();
         self::mockTime(self::UPDATED);
@@ -76,6 +79,13 @@ final class TimestampListenerTest extends KernelTestCase
         yield 'item removed from a collection' => [static fn (Post $post): mixed => $post->labels->remove(0)];
         yield 'emptied collection' => [static fn (Post $post) => $post->labels->clear()];
         yield 'replaced collection' => [static fn (Post $post, Label $label): mixed => $post->labels = new ArrayCollection([$label])];
+        // Doctrine deletes all rows of these two and inserts them again.
+        yield 'emptied collection filled with the same items' => [static function (Post $post): void {
+            $labels = $post->labels->toArray();
+            $post->labels->clear();
+            \array_walk($labels, $post->labels->add(...));
+        }];
+        yield 'collection replaced by one with the same items' => [static fn (Post $post): mixed => $post->labels = new ArrayCollection($post->labels->toArray())];
         yield 'field together with one that is not an edit' => [static function (Post $post): void {
             $post->title = 'Another';
             $post->score = 5;
@@ -106,6 +116,16 @@ final class TimestampListenerTest extends KernelTestCase
     {
         yield 'field' => [static fn (Post $post): int => $post->score = 5, 'SELECT score FROM Post'];
         yield 'embedded object' => [static fn (Post $post): int => $post->statistics->views = 5, 'SELECT statistics_views FROM Post'];
+        yield 'field of an embedded object' => [static fn (Post $post): int => $post->address->checks = 5, 'SELECT address_checks FROM Post'];
+        yield 'nested embedded object' => [static fn (Post $post): int => $post->address->statistics->views = 5, 'SELECT address_statistics_views FROM Post'];
+        yield 'new item of a one-to-many collection' => [static fn (Post $post) => $post->comments->add(new Comment($post)), 'SELECT COUNT(*) + 3 FROM Comment'];
+        yield 'replaced one-to-many collection' => [static fn (Post $post): mixed => $post->comments = new ArrayCollection([new Comment($post)]), 'SELECT COUNT(*) + 3 FROM Comment'];
+        yield 'item removed and added again' => [static function (Post $post): void {
+            $label = $post->labels->first();
+            \assert($label instanceof Label);
+            $post->labels->removeElement($label);
+            $post->labels->add($label);
+        }, 'SELECT COUNT(*) + 4 FROM post_label'];
         yield 'collection' => [static fn (Post $post, Label $label) => $post->suggestedLabels->add($label), 'SELECT COUNT(*) + 3 FROM post_suggested_label'];
         yield 'emptied collection' => [static fn (Post $post) => $post->suggestedLabels->clear(), 'SELECT COUNT(*) + 5 FROM post_suggested_label'];
     }
@@ -166,6 +186,21 @@ final class TimestampListenerTest extends KernelTestCase
         $setting->value = 'second';
         $this->entityManager->flush();
         self::assertSame('2027-03-03 10:00:00', $this->savedTime('SELECT updatedAt FROM Setting'));
+    }
+
+    public function testRecordWithoutTheInterfacesIsLeftAlone(): void
+    {
+        $playlist = new Playlist();
+        $this->entityManager->persist($playlist);
+        $this->entityManager->flush();
+
+        $playlist->labels->add($this->label());
+        $this->entityManager->flush();
+        self::assertSame(1, $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM playlist_label'));
+
+        $playlist->labels->clear();
+        $this->entityManager->flush();
+        self::assertSame(0, $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM playlist_label'));
     }
 
     public function testRecordWithOnlyTheTimeOfCreationKeepsIt(): void
