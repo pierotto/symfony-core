@@ -97,7 +97,7 @@ use Pierotto\SymfonyCore\Domain\Scheduler\CatchUpMissedRun;
 final class GenerateInvoicesCommand
 ```
 
-- The attribute belongs on the class of the command, of the service with the task, or of the message. A command is recognized by the name or alias in `#[AsCommand]` or in its `console.command` tag, not by one set in `configure()`.
+- The attribute belongs on the class of the command, of the service with the task, or of the message. A command is recognized by the name or alias in `#[AsCommand]` or in its `console.command` tag, not by one set in `configure()`. In a `RunCommandMessage` of your own write global options such as `--env test` after that name.
 - The delay is measured when a worker takes the task from the schedule. A run that waits for another long task in the same worker counts as late too.
 - The time a task then spends in another transport, or in the failure one, does not count.
 - The warning has the name of the command, without its arguments, the service with its method, or the class of the message.

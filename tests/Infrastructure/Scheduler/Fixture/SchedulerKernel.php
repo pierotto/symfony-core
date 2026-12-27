@@ -8,6 +8,8 @@ use Pierotto\SymfonyCore\SymfonyCoreBundle;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Kernel;
 
@@ -36,6 +38,18 @@ final class SchedulerKernel extends Kernel
     public function getProjectDir(): string
     {
         return \dirname(__DIR__, 4);
+    }
+
+    protected function build(ContainerBuilder $container): void
+    {
+        $container->addCompilerPass(new class implements CompilerPassInterface {
+            public function process(ContainerBuilder $container): void
+            {
+                if ($container->has('late_command')) {
+                    $container->getDefinition('late_command')->addTag('console.command', ['command' => 'app:tagged-late']);
+                }
+            }
+        });
     }
 
     protected function configureContainer(ContainerConfigurator $container): void
@@ -73,6 +87,7 @@ final class SchedulerKernel extends Kernel
         $services->set(SkippedService::class);
         $services->set(CaughtUpService::class);
         $services->set(TaggedCommand::class)->tag('console.command', ['command' => 'app:tagged']);
+        $services->set('late_command', TaggedCommand::class);
         $services->set(RelayedService::class)->public();
         $services->alias('test.receivers', 'messenger.receiver_locator')->public();
         $services->alias('test.message_bus', 'messenger.default_bus')->public();

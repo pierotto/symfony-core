@@ -6,6 +6,7 @@ namespace Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunListener;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\CaughtUpMessage;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\CaughtUpService;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\RelayedService;
@@ -21,12 +22,14 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Console\Messenger\RunCommandMessage;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Message\RedispatchMessage;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Component\Messenger\Worker;
 use Symfony\Component\Scheduler\Event\PreRunEvent;
+use Symfony\Component\Scheduler\EventListener\DispatchSchedulerEventListener;
 use Symfony\Component\Scheduler\Generator\MessageContext;
 use Symfony\Component\Scheduler\Messenger\ServiceCallMessage;
 use Symfony\Component\Scheduler\Schedule;
@@ -85,6 +88,24 @@ final class MissedRunTest extends TestCase
         self::assertSame([], $this->warnings($kernel));
     }
 
+    /**
+     * The listener of Symfony dispatches PreRunEvent.
+     */
+    public function testKnowsWhereTheTaskCameFromBeforePreRunEvent(): void
+    {
+        $eventDispatcher = $this->eventDispatcher($this->boot(['scheduler_max_delay' => 3600]));
+        $priorities = [];
+        foreach ($eventDispatcher->getListeners(WorkerMessageReceivedEvent::class) as $listener) {
+            if (\is_array($listener) && \is_object($listener[0])) {
+                $priorities[$listener[0]::class] = $eventDispatcher->getListenerPriority(WorkerMessageReceivedEvent::class, $listener);
+            }
+        }
+
+        self::assertArrayHasKey(MissedRunListener::class, $priorities);
+        self::assertArrayHasKey(DispatchSchedulerEventListener::class, $priorities);
+        self::assertGreaterThan($priorities[DispatchSchedulerEventListener::class], $priorities[MissedRunListener::class]);
+    }
+
     public function testTimeInTheFailureTransportIsNotADelay(): void
     {
         $kernel = $this->bootWithATaskSentToAnotherTransport();
@@ -137,6 +158,7 @@ final class MissedRunTest extends TestCase
         yield 'marked command on a method' => [new RunCommandMessage('app:group:prune'), false];
         yield 'marked command in quotes' => [new RunCommandMessage("'app:caught-up' --force"), false];
         yield 'marked command named only by its tag' => [new RunCommandMessage('app:tagged'), false];
+        yield 'marked command tagged by a compiler pass' => [new RunCommandMessage('app:tagged-late'), false];
         yield 'empty command' => [new RunCommandMessage(''), true];
         yield 'marked name in an argument' => [new RunCommandMessage('app:skipped app:caught-up'), true];
         yield 'service' => [new ServiceCallMessage(SkippedService::class), true];
