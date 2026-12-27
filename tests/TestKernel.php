@@ -36,12 +36,20 @@ class TestKernel extends Kernel
         $container->extension('framework', ['test' => true, 'secret' => 'test', 'http_method_override' => false]);
         $container->extension('doctrine', [
             'dbal' => ['url' => 'sqlite:///:memory:'],
-            'orm' => ['mappings' => ['Test' => [
-                'type' => 'attribute',
-                'is_bundle' => false,
-                'dir' => __DIR__ . '/Infrastructure/Orm/Repository/Fixture',
-                'prefix' => __NAMESPACE__ . '\\Infrastructure\\Orm\\Repository\\Fixture',
-            ]]],
+            'orm' => ['mappings' => [
+                'Repository' => [
+                    'type' => 'attribute',
+                    'is_bundle' => false,
+                    'dir' => __DIR__ . '/Infrastructure/Orm/Repository/Fixture',
+                    'prefix' => __NAMESPACE__ . '\\Infrastructure\\Orm\\Repository\\Fixture',
+                ],
+                'EventListener' => [
+                    'type' => 'attribute',
+                    'is_bundle' => false,
+                    'dir' => __DIR__ . '/Infrastructure/Orm/EventListener/Fixture',
+                    'prefix' => __NAMESPACE__ . '\\Infrastructure\\Orm\\EventListener\\Fixture',
+                ],
+            ]],
         ]);
         $container->services()->set('logger', NullLogger::class);
         $container->services()->set(ArticleRepository::class)->autowire()->autoconfigure()->public();
