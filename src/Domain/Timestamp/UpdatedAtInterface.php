@@ -10,5 +10,10 @@ namespace Pierotto\SymfonyCore\Domain\Timestamp;
  */
 interface UpdatedAtInterface
 {
+    /**
+     * Null until the first edit when the entity implements CreatedAtInterface too.
+     */
+    public function getUpdatedAt(): ?\DateTimeImmutable;
+
     public function setUpdatedAt(\DateTimeImmutable $updatedAt): void;
 }
