@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore;
 
+use Doctrine\ORM\Events;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
+use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
 use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunPass;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
@@ -103,7 +105,11 @@ final class SymfonyCoreBundle extends AbstractBundle
         UploadsExtension::register($config['uploads'], $builder);
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
-            ->alias(ClockInterface::class, SystemClock::class);
+            ->alias(ClockInterface::class, SystemClock::class)
+            ->set(TimestampListener::class)->args([service(ClockInterface::class)])
+                ->tag('doctrine.event_listener', ['event' => Events::prePersist])
+                ->tag('doctrine.event_listener', ['event' => Events::onFlush])
+                ->tag('doctrine.event_listener', ['event' => Events::preUpdate]);
     }
 
     /**
