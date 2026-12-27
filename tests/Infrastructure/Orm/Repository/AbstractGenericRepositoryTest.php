@@ -161,9 +161,115 @@ final class AbstractGenericRepositoryTest extends KernelTestCase
         self::assertNull($covers->findOneOrNull('not-a-uid'));
     }
 
+    public function testFindsByUlids(): void
+    {
+        $second = $this->persist(new Article(new Ulid(), 'Second'));
+        $this->persist(new Article(new Ulid(), 'Third'));
+
+        self::assertSameEntities([$this->article, $second], $this->articles->findByIds([
+            $second->id->toBase32(),
+            $this->article->id->toRfc4122(),
+        ]));
+    }
+
+    public function testFindsByUuids(): void
+    {
+        $second = $this->persist(new Tag(Uuid::v7()));
+        $this->persist(new Tag(Uuid::v7()));
+
+        self::assertSameEntities([$this->tag, $second], $this->tags->findByIds([
+            $second->id->toBase58(),
+            $this->tag->id->toRfc4122(),
+        ]));
+    }
+
+    public function testFindsByIntegers(): void
+    {
+        $second = $this->persist(new Category(13));
+        $this->persist(new Category(14));
+
+        self::assertSameEntities([$this->category, $second], $this->categories->findByIds([13, '12']));
+    }
+
+    public function testFindsByIdentifiersOfAssociations(): void
+    {
+        $cover = $this->persist(new Cover($this->article));
+        $this->persist(new Cover($this->persist(new Article(new Ulid(), 'Second'))));
+
+        $covers = self::getContainer()->get(CoverRepository::class);
+        \assert($covers instanceof CoverRepository);
+
+        self::assertSame([$cover], $covers->findByIds([$this->article->id->toString(), 'not-a-uid']));
+    }
+
+    public function testReadsRowsThatAreNotManaged(): void
+    {
+        $this->entityManager()->clear();
+
+        $articles = $this->articles->findByIds([$this->article->id->toString()]);
+
+        self::assertCount(1, $articles);
+        self::assertEquals($this->article, \array_first($articles));
+    }
+
+    public function testFindByIdsSkipsUnknownAndRepeatedIdentifiers(): void
+    {
+        $articleId = $this->article->id->toString();
+        $unknownIds = \array_column(\iterator_to_array(self::unknownUids()), 0);
+        self::assertSame([$this->article], $this->articles->findByIds([...$unknownIds, $articleId, $articleId]));
+
+        $unknownIds = \array_column(\iterator_to_array(self::unknownIntegers()), 0);
+        self::assertSame([$this->category], $this->categories->findByIds([...$unknownIds, 12, 12]));
+    }
+
+    public function testFindByIdsWithoutAUsableIdentifierDoesNotQuery(): void
+    {
+        // Any query would fail.
+        $this->entityManager()->getConnection()->executeStatement('DROP TABLE Article');
+
+        self::assertSame([], $this->articles->findByIds([]));
+        self::assertSame([], $this->articles->findByIds(['not-a-uid', 12]));
+    }
+
+    public function testFindByIdsDoesNotReportAnUnreadableRowAsMissing(): void
+    {
+        $id = $this->insertUnreadableArticle();
+
+        $this->expectException(ConversionException::class);
+        $this->articles->findByIds([$id]);
+    }
+
     public function testBundleProvidesTheClock(): void
     {
         self::assertInstanceOf(SystemClock::class, self::getContainer()->get('test.clock'));
+    }
+
+    /**
+     * @param list<object> $expected
+     * @param array<object> $actual
+     */
+    private static function assertSameEntities(array $expected, array $actual): void
+    {
+        self::assertTrue(\array_is_list($actual));
+        self::assertCount(\count($expected), $actual);
+        foreach ($expected as $entity) {
+            self::assertContains($entity, $actual);
+        }
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param T $entity
+     *
+     * @return T
+     */
+    private function persist(object $entity): object
+    {
+        $this->entityManager()->persist($entity);
+        $this->entityManager()->flush();
+
+        return $entity;
     }
 
     private function insertUnreadableArticle(): string
