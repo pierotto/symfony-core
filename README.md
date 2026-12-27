@@ -353,6 +353,7 @@ if (!$limit->isAccepted()) {
 ```
 
 - A part of a second counts as a whole one, so a client that waits is not refused again. A window of an hour may therefore give 3601.
+- A compound limiter does not promise that: a refused attempt also takes from those of its limiters that accepted it, so the client may be refused again.
 - A moment that has passed gives 0, never a negative number.
 - It takes only the moment, so the package does not need `symfony/rate-limiter`.
 
