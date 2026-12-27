@@ -9,7 +9,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Scheduler\Attribute\AsPeriodicTask;
 
-#[AsCommand('app:group')]
+#[AsCommand('app:group', hidden: true)]
 #[CatchUpMissedRun]
 final readonly class CaughtUpMethodCommand
 {

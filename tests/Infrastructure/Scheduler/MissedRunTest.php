@@ -8,11 +8,13 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\CaughtUpMessage;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\CaughtUpService;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\RelayedService;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\RunRecorder;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\SchedulerKernel;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\SkippedMessage;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Scheduler\Fixture\SkippedService;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LogLevel;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -74,6 +76,42 @@ final class MissedRunTest extends TestCase
         yield 'long, not configured' => [[], '2027-03-01 19:10:00', self::ALL, 0];
     }
 
+    public function testTimeInAnotherTransportIsNotADelay(): void
+    {
+        $kernel = $this->bootWithATaskSentToAnotherTransport();
+        self::mockTime('2027-03-01 19:00 UTC');
+
+        self::assertSame(['relayed service'], $this->work($kernel, 'async'));
+        self::assertSame([], $this->warnings($kernel));
+    }
+
+    public function testTimeInTheFailureTransportIsNotADelay(): void
+    {
+        $kernel = $this->bootWithATaskSentToAnotherTransport();
+        $relayedService = $kernel->getContainer()->get(RelayedService::class);
+        \assert($relayedService instanceof RelayedService);
+        $relayedService->isBroken = true;
+        self::assertSame([], $this->work($kernel, 'async'));
+
+        $relayedService->isBroken = false;
+        self::mockTime('2027-03-01 19:00 UTC');
+
+        self::assertSame(['relayed service'], $this->work($kernel, 'failed'));
+        self::assertSame([], $this->warnings($kernel));
+    }
+
+    public function testLateTaskIsNotSentToAnotherTransport(): void
+    {
+        $kernel = $this->boot(['scheduler_max_delay' => 3600]);
+        self::mockTime('2027-03-01 05:00 UTC');
+        $this->work($kernel, 'scheduler_relayed');
+        self::mockTime('2027-03-01 19:00 UTC');
+        $this->work($kernel, 'scheduler_relayed');
+
+        self::assertCount(1, $this->warnings($kernel));
+        self::assertSame([], $this->work($kernel, 'async'));
+    }
+
     #[DataProvider('messages')]
     public function testSkipsALateMessageUnlessItIsMarked(object $message, bool $isSkipped): void
     {
@@ -97,22 +135,36 @@ final class MissedRunTest extends TestCase
         yield 'marked command' => [new RunCommandMessage('app:caught-up'), false];
         yield 'alias of a marked command' => [new RunCommandMessage('app:alias --force'), false];
         yield 'marked command on a method' => [new RunCommandMessage('app:group:prune'), false];
+        yield 'marked command in quotes' => [new RunCommandMessage("'app:caught-up' --force"), false];
+        yield 'marked command named only by its tag' => [new RunCommandMessage('app:tagged'), false];
+        yield 'empty command' => [new RunCommandMessage(''), true];
         yield 'marked name in an argument' => [new RunCommandMessage('app:skipped app:caught-up'), true];
         yield 'service' => [new ServiceCallMessage(SkippedService::class), true];
         yield 'marked service' => [new ServiceCallMessage(CaughtUpService::class), false];
     }
 
-    public function testWarningNamesTheTask(): void
+    #[DataProvider('taskNames')]
+    public function testWarningNamesTheTaskWithoutItsArguments(object $message, string $task): void
     {
         $kernel = $this->boot(['scheduler_max_delay' => 3600]);
-        $this->isSkipped($kernel, new RunCommandMessage('app:skipped --all'));
+        $this->isSkipped($kernel, $message);
 
         self::assertSame([[
-            'task' => 'app:skipped --all',
+            'task' => $task,
             'schedule' => 'default',
             'dueAt' => '2027-03-01T06:00:00+00:00',
             'maxDelay' => 3600,
         ]], $this->warnings($kernel));
+    }
+
+    /**
+     * @return iterable<string, array{object, string}>
+     */
+    public static function taskNames(): iterable
+    {
+        yield 'command' => [new RunCommandMessage('app:skipped --token=secret'), 'app:skipped'];
+        yield 'service' => [new ServiceCallMessage(SkippedService::class, 'run', ['secret']), SkippedService::class . '::run'];
+        yield 'message' => [new SkippedMessage(), SkippedMessage::class];
     }
 
     public function testReadsTheEnvironmentVariableWhenItBoots(): void
@@ -209,15 +261,28 @@ final class MissedRunTest extends TestCase
         return $kernel;
     }
 
+    private function bootWithATaskSentToAnotherTransport(): SchedulerKernel
+    {
+        $kernel = $this->boot(['scheduler_max_delay' => 3600]);
+        self::mockTime('2027-03-01 05:00 UTC');
+        $this->work($kernel, 'scheduler_relayed');
+        self::mockTime('2027-03-01 06:10 UTC');
+        self::assertSame([], $this->work($kernel, 'scheduler_relayed'));
+
+        return $kernel;
+    }
+
     /**
      * Runs a worker until it has nothing to do.
      *
      * @return list<string> what it ran
      */
-    private function work(SchedulerKernel $kernel): array
+    private function work(SchedulerKernel $kernel, string $transportName = 'scheduler_default'): array
     {
         $container = $kernel->getContainer();
-        $transport = $container->get('test.schedule_transport');
+        $receivers = $container->get('test.receivers');
+        \assert($receivers instanceof ContainerInterface);
+        $transport = $receivers->get($transportName);
         \assert($transport instanceof TransportInterface);
         $bus = $container->get('test.message_bus');
         \assert($bus instanceof MessageBusInterface);
@@ -231,7 +296,7 @@ final class MissedRunTest extends TestCase
         };
         $eventDispatcher = $this->eventDispatcher($kernel);
         $eventDispatcher->addListener(WorkerRunningEvent::class, $stopWhenIdle);
-        new Worker(['scheduler_default' => $transport], $bus, $eventDispatcher)->run();
+        new Worker([$transportName => $transport], $bus, $eventDispatcher)->run();
         $eventDispatcher->removeListener(WorkerRunningEvent::class, $stopWhenIdle);
 
         return $runRecorder->runs;

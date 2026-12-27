@@ -98,8 +98,10 @@ final class GenerateInvoicesCommand
 ```
 
 - The attribute belongs on the class of the command, of the service with the task, or of the message. A command is recognized by the name or alias in `#[AsCommand]` or in its `console.command` tag, not by one set in `configure()`.
-- The delay is measured when a worker takes the task. A run that waits for another long task in the same worker counts as late too.
-- A task sent to another transport is checked when it is sent there, not when it is handled.
+- The delay is measured when a worker takes the task from the schedule. A run that waits for another long task in the same worker counts as late too.
+- The time a task then spends in another transport, or in the failure one, does not count.
+- The warning has the name of the command, without its arguments, the service with its method, or the class of the message.
+- Every missed run has its own warning. With `processOnlyLastMissedRun(true)` on the schedule only the last one is considered.
 - Without the option nothing changes and the attribute does nothing.
 - A value that is not a positive whole number stops the boot with an `InvalidConfigurationException`, an environment variable included.
 - With the option set and the scheduler not installed or not enabled, the container build fails with an `InvalidConfigurationException`. For such an environment set it to `~`.

@@ -44,7 +44,14 @@ final class SchedulerKernel extends Kernel
             'test' => true,
             'secret' => 'test',
             'http_method_override' => false,
-            'messenger' => ['enabled' => $this->isSchedulerEnabled],
+            'messenger' => $this->isSchedulerEnabled ? [
+                'failure_transport' => 'failed',
+                'transports' => [
+                    // Serialized as in a real queue, some stamps do not survive it.
+                    'async' => ['dsn' => 'in-memory://?serialize=true', 'retry_strategy' => ['max_retries' => 0]],
+                    'failed' => 'in-memory://?serialize=true',
+                ],
+            ] : ['enabled' => false],
             'scheduler' => ['enabled' => $this->isSchedulerEnabled],
         ]);
         $container->extension('symfony_core', $this->coreConfig);
@@ -57,13 +64,17 @@ final class SchedulerKernel extends Kernel
 
         $services->defaults()->autowire()->autoconfigure();
         $services->set(RunRecorder::class)->public();
-        $services->set(StatefulSchedule::class)->tag('scheduler.schedule_provider', ['name' => 'default']);
+        foreach (['default', 'relayed'] as $schedule) {
+            $services->set('schedule.' . $schedule, StatefulSchedule::class)->tag('scheduler.schedule_provider', ['name' => $schedule]);
+        }
         $services->set(SkippedCommand::class);
         $services->set(CaughtUpCommand::class);
         $services->set(CaughtUpMethodCommand::class);
         $services->set(SkippedService::class);
         $services->set(CaughtUpService::class);
-        $services->alias('test.schedule_transport', 'messenger.transport.scheduler_default')->public();
+        $services->set(TaggedCommand::class)->tag('console.command', ['command' => 'app:tagged']);
+        $services->set(RelayedService::class)->public();
+        $services->alias('test.receivers', 'messenger.receiver_locator')->public();
         $services->alias('test.message_bus', 'messenger.default_bus')->public();
     }
 }

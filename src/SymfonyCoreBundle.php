@@ -57,8 +57,7 @@ final class SymfonyCoreBundle extends AbstractBundle
     public function build(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new SmtpTimeoutPass(self::SMTP_TIMEOUT_PARAMETER));
-        // After Symfony removes the services of a scheduler it cannot run.
-        $container->addCompilerPass(new MissedRunPass(self::SCHEDULER_MAX_DELAY_PARAMETER), priority: -8);
+        $container->addCompilerPass(new MissedRunPass(self::SCHEDULER_MAX_DELAY_PARAMETER));
     }
 
     /**

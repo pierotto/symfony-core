@@ -11,7 +11,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Scheduler\Attribute\AsPeriodicTask;
 
 #[AsCommand('app:caught-up', aliases: ['app:alias'], hidden: true)]
-#[AsPeriodicTask('1 day', from: '2027-03-01 06:00 UTC', arguments: '--force')]
+#[AsPeriodicTask('1 day', from: '2027-03-01 06:00 UTC', arguments: ['--force' => true])]
 #[CatchUpMissedRun]
 final readonly class CaughtUpCommand
 {

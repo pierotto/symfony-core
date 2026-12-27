@@ -11,6 +11,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Scheduler\Event\PreRunEvent;
 
 /**
@@ -47,8 +48,11 @@ final readonly class MissedRunPass implements CompilerPassInterface
                 '%' . $this->parameter . '%',
                 $commands,
                 \array_keys($this->markedServices($container, 'scheduler.task')),
+                new Reference('messenger.receiver_locator'),
             ])
-            ->addTag('kernel.event_listener', ['event' => PreRunEvent::class]);
+            // Before the listener of Symfony, which dispatches PreRunEvent.
+            ->addTag('kernel.event_listener', ['event' => WorkerMessageReceivedEvent::class, 'method' => 'onMessageReceived', 'priority' => 8])
+            ->addTag('kernel.event_listener', ['event' => PreRunEvent::class, 'method' => 'onPreRun']);
     }
 
     /**
