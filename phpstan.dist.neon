@@ -10,3 +10,5 @@ parameters:
     tmpDir: var/phpstan
     devStandards:
         namespace: Pierotto\SymfonyCore
+        realClockClasses:
+            - Pierotto\SymfonyCore\Domain\RateLimit\RetryAfter

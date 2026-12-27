@@ -3,6 +3,7 @@
 Building blocks that layered Symfony applications otherwise copy from one another:
 
 - a clock with date arithmetic that tests can freeze
+- the seconds of a `Retry-After` header
 - a generic Doctrine repository that only reads
 - functions for working with text and numbers
 - exact decimal numbers and money
@@ -339,6 +340,23 @@ class AppClock extends \Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock im
     // …
 }
 ```
+
+## Retry-After
+
+`Pierotto\SymfonyCore\Domain\RateLimit\RetryAfter` counts the seconds for the header from the moment a limiter of `symfony/rate-limiter` returned:
+
+```php
+$limit = $this->loginLimiter->create($ip)->consume();
+if (!$limit->isAccepted()) {
+    throw new TooManyRequestsHttpException(RetryAfter::seconds($limit->getRetryAfter()));
+}
+```
+
+- A part of a second counts as a whole one, so a client that waits is not refused again. A window of an hour may therefore give 3601.
+- A moment that has passed gives 0, never a negative number.
+- It takes only the moment, so the package does not need `symfony/rate-limiter`.
+
+It reads the real time, not the [clock](#clock). The limiters of Symfony call `microtime()` and cannot be given a clock, so with a clock frozen in a test the difference would be days or years. For the same reason use it only for a moment from a limiter, not for one computed by the clock.
 
 ## Strings
 
