@@ -22,8 +22,12 @@ class Address
     #[ORM\Embedded]
     public Statistics $statistics;
 
+    #[ORM\Embedded]
+    public Geocoding $geocoding;
+
     public function __construct()
     {
         $this->statistics = new Statistics();
+        $this->geocoding = new Geocoding();
     }
 }

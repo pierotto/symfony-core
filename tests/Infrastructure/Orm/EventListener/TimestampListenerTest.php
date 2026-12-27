@@ -118,6 +118,7 @@ final class TimestampListenerTest extends KernelTestCase
         yield 'embedded object' => [static fn (Post $post): int => $post->statistics->views = 5, 'SELECT statistics_views FROM Post'];
         yield 'field of an embedded object' => [static fn (Post $post): int => $post->address->checks = 5, 'SELECT address_checks FROM Post'];
         yield 'nested embedded object' => [static fn (Post $post): int => $post->address->statistics->views = 5, 'SELECT address_statistics_views FROM Post'];
+        yield 'field of a nested embedded object' => [static fn (Post $post): int => $post->address->geocoding->attempts = 5, 'SELECT address_geocoding_attempts FROM Post'];
         yield 'new item of a one-to-many collection' => [static fn (Post $post) => $post->comments->add(new Comment($post)), 'SELECT COUNT(*) + 3 FROM Comment'];
         yield 'replaced one-to-many collection' => [static fn (Post $post): mixed => $post->comments = new ArrayCollection([new Comment($post)]), 'SELECT COUNT(*) + 3 FROM Comment'];
         yield 'item removed and added again' => [static function (Post $post): void {
