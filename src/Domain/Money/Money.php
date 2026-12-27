@@ -244,7 +244,7 @@ final readonly class Money
         $localDigits = [];
 
         for ($digit = 0; $digit <= 9; ++$digit) {
-            $localDigits[$digit] = (string) \IntlChar::chr((int) \IntlChar::ord($zero) + $digit);
+            $localDigits[$digit] = \IntlChar::chr(\IntlChar::ord($zero) + $digit);
         }
 
         $zeros = \str_repeat($zero, $decimalPlaces);

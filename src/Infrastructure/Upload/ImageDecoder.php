@@ -99,7 +99,9 @@ final class ImageDecoder
     private static function serverLimits(): array
     {
         return [
+            // @phpstan-ignore cast.useless (the extension returns a float)
             \Imagick::RESOURCETYPE_WIDTH => (int) \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_WIDTH),
+            // @phpstan-ignore cast.useless (the extension returns a float)
             \Imagick::RESOURCETYPE_HEIGHT => (int) \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_HEIGHT),
         ];
     }
@@ -120,7 +122,7 @@ final class ImageDecoder
             }
         }
 
-        if (\PHP_ZTS) {
+        if ((bool) \PHP_ZTS) {
             return $read();
         }
 

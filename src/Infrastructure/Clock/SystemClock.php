@@ -270,7 +270,7 @@ class SystemClock implements ClockInterface
 
     public function diffInDays(\DateTimeImmutable $a, \DateTimeImmutable $b): int
     {
-        return (int) $a->diff($b)->days;
+        return $a->diff($b)->days;
     }
 
     public function diffInMinutes(\DateTimeImmutable $a, \DateTimeImmutable $b): float

@@ -12,7 +12,7 @@ use Symfony\Component\Mime\MimeTypes;
  * @internal
  *
  * @phpstan-type VariantConfig array{width: int|null, height: int|null, scales: list<int>, formats: list<string>}
- * @phpstan-type ImageConfig array{keep_original: bool, format: string|null, max_width: int|null, max_height: int|null, quality: array<string, int>, variant_path: string, formats: list<string>, skip_full_size: bool, variants: array<string, VariantConfig>}
+ * @phpstan-type ImageConfig array{keep_original: bool, format: string|null, max_width: int|null, max_height: int|null, quality: array<string, int>, variant_path: string, formats: list<string>, skip_full_size: bool, variants: array<int|string, VariantConfig>}
  */
 final readonly class ImageProfile
 {
