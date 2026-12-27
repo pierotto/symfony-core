@@ -499,7 +499,7 @@ class OrderRepository extends AbstractGenericRepository implements OrderReposito
 
 - `findOneOrNull(int|string $id)` returns null for an unknown identifier and for a malformed UUID or ULID.
 - `findOne(int|string $id)` throws `EntityNotFoundException` for the same. Its message names neither the class nor the identifier.
-- `findByIds(array $ids)` returns the rows that exist, each once. Unknown and malformed identifiers are skipped, an empty list makes no query.
+- `findByIds(array $ids)` returns the rows that exist, each once. Unknown and malformed identifiers are skipped, an empty list makes no query. An entity with a composite key is not supported, a list that is not empty throws a `MappingException` of Doctrine.
 - All three let Doctrine's `ConversionException` through when the row exists but a column holds a value its type cannot read.
 - `findAll()`
 
