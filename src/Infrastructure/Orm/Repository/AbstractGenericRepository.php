@@ -40,6 +40,17 @@ abstract class AbstractGenericRepository extends ServiceEntityRepository impleme
         return $this->findOneOrNull($id) ?? throw new EntityNotFoundException('Entity not found.');
     }
 
+    public function findByIds(array $ids): array
+    {
+        // One malformed identifier would fail the query for all the others.
+        $ids = \array_values(\array_filter($ids, $this->isConvertibleIdentifier(...)));
+        if ([] === $ids) {
+            return [];
+        }
+
+        return $this->findBy([$this->getClassMetadata()->getSingleIdentifierFieldName() => $ids]);
+    }
+
     private function isConvertibleIdentifier(int|string $id): bool
     {
         $entityManager = $this->getEntityManager();
