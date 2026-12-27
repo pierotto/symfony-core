@@ -9,6 +9,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - functions for working with text and numbers
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
+- skipping scheduled tasks missed by a long time
 - accepting, checking and storing uploaded files
 - processing uploaded images and making their variants
 
@@ -76,6 +77,36 @@ when@test:
     symfony_core:
         smtp_timeout: ~
 ```
+
+## Missed scheduled tasks
+
+After an outage a stateful schedule of `symfony/scheduler` runs everything it missed, however late. A morning reminder would go out in the evening and then again the next morning. Set how late a task may start:
+
+```yaml
+# config/packages/symfony_core.yaml
+symfony_core:
+    scheduler_max_delay: 3600 # seconds, or '%env(int:SCHEDULER_MAX_DELAY)%'
+```
+
+A later run is skipped with a warning in the log and the task waits for its next one. A task that gives the same result at any time, such as monthly invoices, can be done late:
+
+```php
+use Pierotto\SymfonyCore\Domain\Scheduler\CatchUpMissedRun;
+
+#[AsCommand('app:invoice:generate')]
+#[AsCronTask('0 6 1 * *')]
+#[CatchUpMissedRun]
+final class GenerateInvoicesCommand
+```
+
+- The attribute belongs on the class of the command, of the service with the task, or of the message. A command is recognized by the name or alias in `#[AsCommand]` or in its `console.command` tag, not by one set in `configure()`. In a `RunCommandMessage` of your own write global options such as `--env test` after that name.
+- The delay is measured when a worker takes the task from the schedule. A run that waits for another long task in the same worker counts as late too.
+- The time a task then spends in another transport, or in the failure one, does not count.
+- The warning has the name of the command, without its arguments, the service with its method, or the class of the message.
+- Every missed run has its own warning. With `processOnlyLastMissedRun(true)` on the schedule only the last one is considered.
+- Without the option nothing changes and the attribute does nothing.
+- A value that is not a positive whole number stops the boot with an `InvalidConfigurationException`, an environment variable included.
+- With the option set and the scheduler not installed or not enabled, the container build fails with an `InvalidConfigurationException`. For such an environment set it to `~`.
 
 ## Uploads
 
