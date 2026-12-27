@@ -90,10 +90,11 @@ final class SymfonyCoreBundle extends AbstractBundle
     }
 
     /**
-     * @param array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, uploads: array<string, ProfileConfig>} $config
+     * @param array<mixed> $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
+        /** @var array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, uploads: array<string, ProfileConfig>} $config */
         if (null !== $config['timezone']) {
             $this->assertIsFirst($builder);
         }
@@ -157,7 +158,7 @@ final class SymfonyCoreBundle extends AbstractBundle
         // PHP reports an unknown timezone with a notice only, the exception replaces it.
         // @phpstan-ignore ddd.timezoneOutsideClock (this is where the configured timezone is applied)
         if (!\is_string($timezone) || !@\date_default_timezone_set($timezone)) {
-            throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a timezone identifier such as "Europe/Prague".', \json_encode($timezone, \JSON_UNESCAPED_SLASHES), self::TIMEZONE_PARAMETER));
+            throw new InvalidConfigurationException(\sprintf('The value %s of "%s" is not a timezone identifier such as "Europe/Prague".', (string) \json_encode($timezone, \JSON_UNESCAPED_SLASHES), self::TIMEZONE_PARAMETER));
         }
     }
 

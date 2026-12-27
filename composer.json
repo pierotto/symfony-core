@@ -38,7 +38,7 @@
         "ext-imagick": "*",
         "nesbot/carbon": "^3.8",
         "phpunit/phpunit": "^13.0",
-        "pierotto/dev-standards": "^1.0",
+        "pierotto/dev-standards": "^1.7",
         "symfony/console": "^8.1",
         "symfony/doctrine-bridge": "^8.1",
         "symfony/framework-bundle": "^8.1",

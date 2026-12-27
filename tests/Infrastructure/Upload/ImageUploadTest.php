@@ -196,6 +196,7 @@ final class ImageUploadTest extends TestCase
 
     public function testALimitOfTheServerIsNotAFaultOfThePhoto(): void
     {
+        // @phpstan-ignore cast.useless (the extension returns a float)
         $limit = (int) \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_WIDTH);
         \Imagick::setResourceLimit(\Imagick::RESOURCETYPE_WIDTH, 2112);
 
@@ -334,7 +335,7 @@ final class ImageUploadTest extends TestCase
         self::assertSame($output->mimeType(), \mime_content_type($path));
         self::assertSame([ImageSample::WIDTH, ImageSample::HEIGHT], ImageDimensions::displayed($path, $output->mimeType()));
         $this->assertQuadrants($stored->path, ImageSample::WIDTH, ImageSample::HEIGHT);
-        self::assertSame(ImageFormat::Png === $output, (bool) new \Imagick($path)->getImageAlphaChannel());
+        self::assertSame(ImageFormat::Png === $output, new \Imagick($path)->getImageAlphaChannel());
     }
 
     #[DataProvider('lossyFormats')]
@@ -498,6 +499,7 @@ final class ImageUploadTest extends TestCase
         yield 'too narrow for the double' => [$scaled, 99, 60, ['_list.jpg' => '50x30']];
         yield 'smaller than the variant' => [$scaled, 40, 20, ['_list.jpg' => '40x20']];
         yield 'extremely wide' => [['variants' => ['list' => ['width' => 10]]], 400, 2, ['_list.jpg' => '10x1']];
+        yield 'numeric name' => [['variants' => ['500' => ['width' => 10]]], 400, 200, ['_500.jpg' => '10x5']];
 
         $box = ['variants' => ['box' => ['width' => 40, 'height' => 40, 'scales' => [1, 2]]]];
         yield 'wide in a box' => [$box, 160, 40, ['_box.jpg' => '40x10', '_box@2x.jpg' => '80x20']];
