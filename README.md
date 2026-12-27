@@ -3,6 +3,7 @@
 Building blocks that layered Symfony applications otherwise copy from one another:
 
 - a clock with date arithmetic that tests can freeze
+- the seconds of a `Retry-After` header
 - a generic Doctrine repository that only reads
 - the time of creation and of the last edit filled in by itself
 - functions for working with text and numbers
@@ -384,6 +385,24 @@ class Article implements CreatedAtInterface, UpdatedAtInterface
 - When an `onFlush` listener of yours changes only a many-to-many collection, it must run before the one of the package, otherwise `updatedAt` stays. The order does not matter for fields.
 - DQL and SQL updates bypass Doctrine's events, so they set nothing.
 - An entity without these interfaces gets no times. The package listens to `preUpdate` though, so Doctrine computes the changes of every updated entity once more before it saves them. A field that an `onFlush` listener changed without `recomputeSingleEntityChangeSet()` is then saved, without a `preUpdate` listener it would not be.
+
+## Retry-After
+
+`Pierotto\SymfonyCore\Domain\RateLimit\RetryAfter` counts the seconds for the header from the moment a limiter of `symfony/rate-limiter` returned:
+
+```php
+$limit = $this->loginLimiter->create($ip)->consume();
+if (!$limit->isAccepted()) {
+    throw new TooManyRequestsHttpException(RetryAfter::seconds($limit->getRetryAfter()));
+}
+```
+
+- A part of a second counts as a whole one, so a client that waits is not refused again. A window of an hour may therefore give 3601.
+- A compound limiter does not promise that: a refused attempt also takes from those of its limiters that accepted it, so the client may be refused again.
+- A moment that has passed gives 0, never a negative number.
+- It takes only the moment, so the package does not need `symfony/rate-limiter`.
+
+It reads the real time, not the [clock](#clock). The limiters of Symfony call `microtime()` and cannot be given a clock, so with a clock frozen in a test the difference would be days or years. For the same reason use it only for a moment from a limiter, not for one computed by the clock.
 
 ## Strings
 
