@@ -163,7 +163,6 @@ final class DoctrineTransactionTest extends KernelTestCase
     public function testLeavesNoTransactionBehindWhenTheServerEndedIt(): void
     {
         $deadlock = new \RuntimeException('Deadlock');
-        $thrown = null;
 
         try {
             $this->transaction->run(function () use ($deadlock): void {
@@ -174,10 +173,9 @@ final class DoctrineTransactionTest extends KernelTestCase
                 });
             });
         } catch (\RuntimeException $exception) {
-            $thrown = $exception;
+            self::assertSame($deadlock, $exception);
         }
 
-        self::assertSame($deadlock, $thrown);
         self::assertSame(0, $this->entityManager->getConnection()->getTransactionNestingLevel());
     }
 
