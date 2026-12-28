@@ -61,7 +61,7 @@ final class SymfonyCoreBundle extends AbstractBundle
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->arrayNode('hidden_fields')
-                            ->info('Fields to hide in addition to passwords, tokens and keys. Whole words: "ticket" covers "loginTicket".')
+                            ->info('Fields to hide in addition to passwords, tokens and keys. Whole words: "ticket" covers "loginTicket", "=code" only the whole name "code".')
                             ->example(['ticket', 'login code'])
                             ->scalarPrototype()->cannotBeEmpty()->end()
                         ->end()

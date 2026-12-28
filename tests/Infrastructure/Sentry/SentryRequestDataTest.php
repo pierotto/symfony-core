@@ -33,6 +33,15 @@ final class SentryRequestDataTest extends TestCase
         yield 'empty password' => ['password', '', ''];
         yield 'missing password' => ['password', null, null];
         yield 'switch' => ['passwordSet', false, false];
+        foreach (['pass', 'sdAuthPass', 'passphrase', 'passwd', 'pwd', 'secret', 'clientSecrets', 'loginToken', 'tokens', 'jwt', 'proxyAuthorization', 'credentials', 'code_verifier', 'otp', 'totpCode', 'cvc', 'cvv', 'newpassword', 'X-Apikey', 'apiKeys', 'access_key', 'accesstoken', 'privateKey', 'user[password][first]'] as $name) {
+            yield 'secret in ' . $name => [$name, 'abc', '[hidden]'];
+        }
+        yield 'record of a token' => ['apiTokenId', 12, 12];
+        yield 'whole name of the application' => ['code', '123456', '[hidden]'];
+        yield 'only a part of that name' => ['countryCode', 'CZ', 'CZ'];
+        yield 'personal number' => ['personalNumber', '12', '##'];
+        yield 'personal id' => ['personalId', '900101/1234', '######/####'];
+        yield 'card number' => ['cardNumber', '4111 1111', '#### ####'];
         yield 'numeric pin' => ['pin', 1234, '[hidden]'];
         yield 'key of an API' => ['apiKey', 'abc', '[hidden]'];
         yield 'nested credential' => ['credential', ['id' => 'abc'], '[hidden]'];
@@ -86,6 +95,54 @@ final class SentryRequestDataTest extends TestCase
         ], $this->send($request)['data'] ?? null);
     }
 
+    public function testKeepsTheFieldsNextToAFileOfTheSameForm(): void
+    {
+        $file = new UploadedFile(__FILE__, 'photo.jpg', 'image/jpeg', \UPLOAD_ERR_OK, true);
+        $request = Request::create('/', 'POST', ['product' => ['name' => 'Zmrzlina']], files: ['product' => ['photo' => $file]]);
+
+        self::assertSame(['product' => ['name' => 'Zmrzlina', 'photo' => '[file photo.jpg, image/jpeg, error 0]']], $this->send($request)['data'] ?? null);
+    }
+
+    /**
+     * Sentry would refuse the event, so the error would never show up.
+     */
+    #[DataProvider('large')]
+    public function testFitsIntoAnEvent(mixed $value, string $expected): void
+    {
+        $sent = \json_encode($this->send($this->json(['rows' => $value])), \JSON_THROW_ON_ERROR);
+
+        self::assertLessThan(101_000, \strlen($sent));
+        self::assertStringContainsString($expected, $sent);
+    }
+
+    /**
+     * @return iterable<string, array{mixed, string}>
+     */
+    public static function large(): iterable
+    {
+        yield 'many long texts' => [\array_fill(0, 100, \array_fill_keys(\range('a', 'j'), \str_repeat('x', 400))), 'xxxx... [400 characters]'];
+        yield 'long name of a field' => [[\str_repeat('n', 300_000) => 1], 'nnnn... [300000 characters]'];
+        yield 'too much even when shortened' => [\array_fill(0, 10, \array_fill(0, 10, \array_fill(0, 10, \array_fill(0, 10, 'abcdefghij')))), '[too much data, '];
+    }
+
+    public function testKeepsAllDigitsOfALargeNumber(): void
+    {
+        $request = Request::create('/', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: '{"id":12345678901234567890123}');
+
+        self::assertSame(['id' => '12345678901234567890123'], $this->send($request)['data'] ?? null);
+    }
+
+    public function testReadsTheMainRequest(): void
+    {
+        $requestStack = new RequestStack();
+        $requestStack->push($this->json(['name' => 'Karel']));
+        $requestStack->push(Request::create('/fragment'));
+
+        $event = (new SentryRequestData($requestStack, new RequestDataMasker()))(Event::createEvent());
+
+        self::assertSame(['data' => ['name' => 'Karel']], $event->getRequest());
+    }
+
     #[DataProvider('unreadable')]
     public function testSaysWhyABodyIsMissing(string $type, string $content, string $expected): void
     {
@@ -99,7 +156,7 @@ final class SentryRequestDataTest extends TestCase
     {
         yield 'broken JSON' => ['application/ld+json', '{"password": "Secret1"', '[invalid JSON: Syntax error, 22 bytes]'];
         yield 'another type' => ['text/plain', 'password=Secret1', '[text/plain, 16 bytes]'];
-        yield 'too long' => ['application/json', '"' . \str_repeat('a', 2_000_000) . '"', '[JSON too long to read, 2000002 bytes]'];
+        yield 'too long' => ['application/json', '"' . \str_repeat('a', 500_000) . '"', '[JSON too long to read, 500002 bytes]'];
     }
 
     public function testKeepsInvalidUtf8FromFailing(): void
@@ -112,13 +169,15 @@ final class SentryRequestDataTest extends TestCase
         $sent = $this->send(null, [
             'method' => 'GET',
             'url' => 'https://example.com/reset?token=abc&page=2',
-            'query_string' => 'token=abc&page=2&filter%5Bname%5D=Jan+Nov%C3%A1k&flag',
+            'query_string' => 'api%5Fkey=abc&page=2&filter%5Bname%5D=Jan+Nov%C3%A1k&flag',
+            'headers' => ['Referer' => ['https://example.com/reset?token=abc&page=1'], 'X-Api-Key' => ['abc'], 'Accept' => ['*/*']],
         ]);
 
         self::assertSame([
             'method' => 'GET',
             'url' => 'https://example.com/reset?token=[hidden]&page=2',
-            'query_string' => 'token=[hidden]&page=2&filter%5Bname%5D=Jan+Nov%C3%A1k&flag',
+            'query_string' => 'api%5Fkey=[hidden]&page=2&filter%5Bname%5D=Jan+Nov%C3%A1k&flag',
+            'headers' => ['Referer' => ['https://example.com/reset?token=[hidden]&page=1'], 'X-Api-Key' => '[hidden]', 'Accept' => ['*/*']],
         ], $sent);
     }
 
@@ -164,6 +223,6 @@ final class SentryRequestDataTest extends TestCase
         $event = Event::createEvent();
         $event->setRequest($collected);
 
-        return (new SentryRequestData($requestStack, new RequestDataMasker(['ticket'], ['account number'])))($event)->getRequest();
+        return (new SentryRequestData($requestStack, new RequestDataMasker(['ticket', '=code'], ['account number'])))($event)->getRequest();
     }
 }

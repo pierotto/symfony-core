@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Sentry;
 
+use Pierotto\SymfonyCore\Domain\Utils\Strings;
 use Sentry\Event;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
@@ -15,9 +16,9 @@ use Symfony\Component\HttpFoundation\RequestStack;
 final readonly class SentryRequestData
 {
     /**
-     * Decoding takes several times the memory of the body, and PHP may be out of it already.
+     * Decoding many small values takes fifty times the memory of the body, and PHP may be out of it already.
      */
-    private const int MAX_BYTES = 2_000_000;
+    private const int MAX_BYTES = 500_000;
 
     public function __construct(
         private RequestStack $requestStack,
@@ -63,17 +64,32 @@ final readonly class SentryRequestData
             $data['query_string'] = $this->masker->maskQuery($data['query_string']);
         }
 
-        if (\is_string($data['url'] ?? null) && \str_contains($data['url'], '?')) {
-            [$address, $query] = \explode('?', $data['url'], 2);
-            $data['url'] = $address . '?' . $this->masker->maskQuery($query);
+        if (\is_string($data['url'] ?? null)) {
+            $data['url'] = $this->maskUrl($data['url']);
+        }
+
+        if (\is_array($data['headers'] ?? null)) {
+            foreach ($data['headers'] as $name => $value) {
+                $isAddress = 'referer' === Strings::lower((string) $name);
+                $data['headers'][$name] = $isAddress && \is_array($value)
+                    ? \array_map(fn (mixed $line): mixed => \is_string($line) ? $this->maskUrl($line) : $line, $value)
+                    : $this->masker->mask($value, (string) $name);
+            }
         }
 
         return $data;
     }
 
+    private function maskUrl(string $url): string
+    {
+        $parts = \explode('?', $url, 2);
+
+        return isset($parts[1]) ? $parts[0] . '?' . $this->masker->maskQuery($parts[1]) : $url;
+    }
+
     private function readBody(Request $request): mixed
     {
-        $fields = [...$request->request->all(), ...$this->describeFiles($request->files->all())];
+        $fields = \array_replace_recursive($request->request->all(), $this->describeFiles($request->files->all()));
         if ([] !== $fields) {
             return $this->masker->mask($fields);
         }
@@ -94,7 +110,7 @@ final readonly class SentryRequestData
         }
 
         try {
-            return $this->masker->mask(\json_decode($content, true, flags: \JSON_THROW_ON_ERROR));
+            return $this->masker->mask(\json_decode($content, true, flags: \JSON_THROW_ON_ERROR | \JSON_BIGINT_AS_STRING));
         } catch (\JsonException $exception) {
             // Not the text itself, there is no telling what in it is a secret.
             return \sprintf('[invalid JSON: %s, %d bytes]', $exception->getMessage(), $size);
