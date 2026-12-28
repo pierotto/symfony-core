@@ -133,6 +133,7 @@ symfony_core:
 |---|---|
 | a password, a token, a secret, a key of an API, a one-time code named `otp` or `pin` | `[hidden]`, an empty one stays empty |
 | a birth number, a personal and a card number | `######/####`, letters stay, so a wrong value can be told |
+| a user, a password and secret parameters in a value that is a URL | `https://[hidden]@host/a?token=[hidden]&page=2` |
 | a text over 1000 characters, such as a photo in base64 | its start and its length |
 | a list over 100 items | the first 100 and the number of the rest |
 | data over 100 kB in total | shortened more, Sentry would refuse the whole event |
@@ -141,7 +142,8 @@ symfony_core:
 | everything else, names, e-mails and addresses included | as it came |
 
 - Names are compared by whole words: `password` covers `newPassword` and `user[password_again]`, `pin` does not cover `shipping`. Add the names your application uses. `=code` is only a field with that whole name, not a `countryCode`. A name that ends with `id` is a record, not a secret.
-- The query string, the one in `Referer` and the headers are masked by the same names. A secret in the path is not, neither is one in a message of an exception or in a breadcrumb. A filter of your own that hides those has to stay.
+- The address of the request, its query string and the headers are masked by the same names. A secret in the path is not, neither is one in a message of an exception or in a breadcrumb. A filter of your own that hides those has to stay.
+- A URL is a value that starts with a scheme and `//`, or with a slash, an encoded one too. Its parameters and its fragment are masked, and so is a URL inside them. A URL in the middle of a text is not looked for. Parameters over 50 kB are hidden whole. A password that is not encoded may be missed, whole or a part of it, where it reads as another part of a URL: `user:12/34@host` as a port and a path, `user:a@b?c=d@host` as a parameter.
 - Personal data goes to Sentry. Say so in the records of processing, and give access only to those who need it.
 - An application with a `before_send` of its own injects the service and calls `$this->sentryRequestData->addTo($event)`.
 
