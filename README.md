@@ -501,6 +501,7 @@ It reads the real time, not the [clock](#clock). The limiters of Symfony call `m
 Strings::trimToNull("  \n");                     // null
 Strings::truncate('Příliš žluťoučký kůň', 10);   // 'Příliš…'
 Strings::slug('Příliš žluťoučký kůň');           // 'prilis-zlutoucky-kun'
+Strings::slug('Müller & Söhne', 'de');           // 'mueller-soehne'
 ```
 
 | Method | Result | Non-breaking space |
@@ -515,14 +516,17 @@ Strings::slug('Příliš žluťoučký kůň');           // 'prilis-zlutoucky-k
 | `removeWhitespace(string $text): string` | no whitespace at all | removed |
 | `truncate(string $text, int $limit): string` | whole words and `…`, at most `$limit` characters in total | does not separate words |
 | `ascii(string $text): string` | text without diacritics, `?` for a character with no equivalent | becomes an ordinary space |
-| `slug(string $text): string` | lowercase ASCII letters and digits joined by `-` | becomes `-` |
+| `slug(string $text, ?string $locale = null): string` | lowercase ASCII letters and digits joined by `-` | becomes `-` |
 
 - Every method throws an `InvalidUtf8Exception`, an `\InvalidArgumentException`, for invalid UTF-8.
 - A character is a Unicode code point, as in `mb_strlen()` and in a `VARCHAR(n)` column of a UTF-8 database. An emoji composed of several code points counts as several and `cut()` can split it.
 - Whitespace is all Unicode whitespace, the narrow non-breaking space included, plus the NUL byte and the byte order mark. Native `trim()` leaves a non-breaking space in place.
 - `truncate()` returns a text that fits unchanged. From a longer one it first trims the whitespace around it. When the first word does not fit, it is cut inside. A limit of 1 leaves only `…`.
 - `cut()` and `truncate()` return an empty text for a zero or negative limit.
-- `ascii()` and `slug()` give the same result with any locale, with and without the `intl` extension. The price is that they do not transliterate other scripts such as Cyrillic.
+- `ascii()` and `slug()` without a locale give the same result on any server, with and without the `intl` extension. The price is that they do not transliterate other scripts such as Cyrillic.
+- `slug()` with a locale gives the same result as `AsciiSlugger` of `symfony/string` in lowercase. `Müller & Söhne` is `muller-sohne` without a locale, `muller-and-sohne` in `en` and `mueller-soehne` in `de`, variants such as `de_AT` included. An empty locale is the same as none.
+- With a locale other scripts are transliterated too, but the result depends on the `intl` extension: `Кафе Пушкин` in `en` is `kafe-puskin` with it, without it the result is up to `iconv` of the server. Do not add or remove the extension under stored slugs. The German rules for umlauts do not need it.
+- Adding a locale to a call or changing it changes the slugs, so keep it the same for stored ones.
 - `slug()` returns an empty text when nothing is left, for example for an emoji alone. Check it before using the slug in a URL.
 
 For bytes, such as a size limit or binary data, use native `strlen()` and `substr()`.
@@ -614,7 +618,7 @@ $eur->convertTo('CZK', '25.125', \RoundingMode::AwayFromZero, step: 1); // 252.0
 
 A rate or a step that is not positive, a step finer than the currency and a rate other than 1 to the same currency throw an `InvalidConversionException`.
 
-`format()` needs the PHP extension `intl`, without it or with an unknown locale it throws a `MoneyFormattingException`. Nothing else needs the extension.
+`format()` needs the PHP extension `intl`, without it or with an unknown locale it throws a `MoneyFormattingException`. Nothing else needs the extension, only [`Strings::slug()`](#strings) with a locale transliterates other scripts differently without it.
 
 ```php
 $price->format('cs_CZ'); // 1 234,50 Kč
