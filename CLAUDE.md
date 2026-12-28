@@ -28,3 +28,12 @@ docker run --rm -v "$PWD":/app symfony-core-php composer test
 docker run --rm -v "$PWD":/app symfony-core-php composer phpstan
 docker run --rm -v "$PWD":/app symfony-core-php composer cs-fix
 ```
+
+`MariaDbLockTest` is skipped without a MariaDB. Run it whenever `DoctrineTransaction` changes:
+
+```bash
+docker network create symfony-core-test
+docker run -d --rm --name symfony-core-mariadb --network symfony-core-test --tmpfs /var/lib/mysql -e MARIADB_ROOT_PASSWORD=test -e MARIADB_DATABASE=test mariadb:11.8
+docker run --rm --network symfony-core-test -e TEST_MARIADB_HOST=symfony-core-mariadb -v "$PWD":/app symfony-core-php composer test -- --filter MariaDbLockTest
+docker rm -f symfony-core-mariadb && docker network rm symfony-core-test
+```

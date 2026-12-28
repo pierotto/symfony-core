@@ -6,6 +6,7 @@ namespace Pierotto\SymfonyCore\Tests;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
+use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\SymfonyCoreBundle;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\ArticleRepository;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\CategoryRepository;
@@ -57,5 +58,6 @@ class TestKernel extends Kernel
         $container->services()->set(CoverRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->set(TagRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->alias('test.clock', ClockInterface::class)->public();
+        $container->services()->alias('test.transaction', TransactionInterface::class)->public();
     }
 }

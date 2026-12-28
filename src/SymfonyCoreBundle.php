@@ -7,9 +7,11 @@ namespace Pierotto\SymfonyCore;
 use Doctrine\ORM\Events;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
+use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineTransaction;
 use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunPass;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
@@ -107,6 +109,8 @@ final class SymfonyCoreBundle extends AbstractBundle
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class)
+            ->set(DoctrineTransaction::class)->args([service('doctrine')])
+            ->alias(TransactionInterface::class, DoctrineTransaction::class)
             ->set(TimestampListener::class)->args([service(ClockInterface::class)])
                 ->tag('doctrine.event_listener', ['event' => Events::prePersist])
                 ->tag('doctrine.event_listener', ['event' => Events::onFlush])
