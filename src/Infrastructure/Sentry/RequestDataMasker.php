@@ -46,6 +46,36 @@ final readonly class RequestDataMasker
 
     private const string EXACT = '=';
 
+    /**
+     * A URL in a parameter of a URL and so on, the rest is hidden.
+     */
+    private const int MAX_URL_DEPTH = 5;
+
+    /**
+     * Splitting many small parameters takes many times the memory of the text, and running out of it cannot be caught.
+     */
+    private const int MAX_PARAMETER_BYTES = 50_000;
+
+    /**
+     * A form sends a space as a plus sign.
+     */
+    private const string URL = '~^[\s+]*+(?:[a-z][a-z\d+.-]*+:)*+[/\\\\]~i';
+
+    private const string ENCODED_URL = '~^[\s+]*+[a-z\d+.:-]*+%(?:25)*+(?:3A|2F|5C)~i';
+
+    private const string BEFORE_HOST = '~^[\s+]*+(?:[a-z][a-z\d+.-]*+:)*+[/\\\\]{2,}+~i';
+
+    private const string PARAMETER = '~(&)~';
+
+    /**
+     * A fragment has parameters too, or is a URL or a route. Any other hash may belong to a secret before it.
+     */
+    private const string URL_PARAMETER = '~(&|#(?='
+        . '[^&#=]*+='
+        . '|[a-z][a-z\d+.-]*+(?::|%(?:25)*+3A)(?:/|%(?:25)*+2F)'
+        . '|(?:/|%(?:25)*+2F)[^&#]*?(?:\?|%(?:25)*+3F)'
+        . '))~i';
+
     /** @var list<string> */
     private array $secrets;
 
@@ -81,16 +111,18 @@ final readonly class RequestDataMasker
      */
     public function maskQuery(string $query): string
     {
-        $parts = \explode('&', $query);
-        foreach ($parts as $index => $part) {
-            [$name, $value] = [...\explode('=', $part, 2), ''];
-            $masked = $this->mask(\rawurldecode($value), \rawurldecode($name));
-            if ($masked !== \rawurldecode($value)) {
-                $parts[$index] = $name . '=' . (\is_string($masked) ? $masked : self::HIDDEN);
-            }
-        }
+        return \mb_scrub($this->maskParameters($query, self::PARAMETER, self::LIMITS[0][0], 0), 'UTF-8');
+    }
 
-        return \implode('&', $parts);
+    /**
+     * @param string $url a relative one too, the whole text is taken for a URL
+     */
+    public function maskUrl(string $url): string
+    {
+        $url = 1 === \preg_match(self::ENCODED_URL, $url) ? $this->maskUrlInText($url, 0) : $url;
+
+        // Not before the masking, it puts a question mark in place of a byte and that one ends a host.
+        return \mb_scrub($this->maskAddress($url, self::LIMITS[0][0], 0), 'UTF-8');
     }
 
     private function maskValue(mixed $value, string $name, int $maxLength, int $maxItems, int $depth = 0): mixed
@@ -125,11 +157,157 @@ final readonly class RequestDataMasker
             return \sprintf('[%s]', \get_debug_type($value));
         }
 
-        if ($this->contains($name, $this->numbers)) {
-            return \preg_replace('/\p{Nd}/u', '#', $this->shorten((string) $value, $maxLength));
+        if (\is_string($value)) {
+            return $this->maskText($value, $name, $maxLength, 0);
         }
 
-        return \is_string($value) ? $this->shorten($value, $maxLength) : $value;
+        return $this->contains($name, $this->numbers) ? $this->maskDigits((string) $value) : $value;
+    }
+
+    private function maskText(string $text, string $name, int $maxLength, int $urlDepth): string
+    {
+        // In this order, a shortened URL may lack the at sign that ends a password.
+        $text = $this->shorten($this->maskUrlInText($text, $urlDepth), $maxLength);
+
+        return $this->contains($name, $this->numbers) ? $this->maskDigits($text) : $text;
+    }
+
+    private function maskDigits(string $text): string
+    {
+        return \preg_replace('/\p{Nd}/u', '#', $text) ?? self::HIDDEN;
+    }
+
+    /**
+     * A text that is not a URL, or has no secret in it, comes back as it was.
+     */
+    private function maskUrlInText(string $text, int $depth): string
+    {
+        if (1 === \preg_match(self::URL, $text)) {
+            return $depth < self::MAX_URL_DEPTH ? $this->maskAddress($text, \PHP_INT_MAX, $depth) : self::HIDDEN;
+        }
+
+        if (1 !== \preg_match(self::ENCODED_URL, $text)) {
+            return $text;
+        }
+
+        if ($depth >= self::MAX_URL_DEPTH) {
+            return self::HIDDEN;
+        }
+
+        $decoded = \rawurldecode($text);
+        $masked = $this->maskUrlInText($decoded, $depth + 1);
+
+        return $masked === $decoded ? $text : $masked;
+    }
+
+    /**
+     * Not parse_url(), it gives up on a URL with a mistake in it and that one holds a password as well.
+     */
+    private function maskAddress(string $url, int $maxLength, int $depth): string
+    {
+        $start = 1 === \preg_match(self::BEFORE_HOST, $url, $matches) ? $matches[0] : '';
+        $rest = \substr($url, \strlen($start));
+        $credentials = '' === $start ? '' : $this->credentials($rest);
+        if ('' !== \trim($credentials, ':')) {
+            $start .= self::HIDDEN;
+            $rest = \substr($rest, \strlen($credentials));
+        }
+
+        $pathLength = \strcspn($rest, '?#');
+        if ($pathLength === \strlen($rest)) {
+            return $start . $rest;
+        }
+
+        return $start . \substr($rest, 0, $pathLength + 1)
+            . $this->maskParameters(\substr($rest, $pathLength + 1), self::URL_PARAMETER, $maxLength, $depth);
+    }
+
+    /**
+     * What is before the at sign that ends a user and a password. People forget to encode a password, so it
+     * may contain any of the characters that end a host.
+     *
+     * @param string $rest a URL from the host on
+     */
+    private function credentials(string $rest): string
+    {
+        $length = \strcspn($rest, "/\\?# \t\r\n");
+        $host = \substr($rest, 0, $length);
+        $next = $rest[$length] ?? '';
+        // An e-mail in a parameter is not the end of a password.
+        $parameters = 1 === \preg_match('~[?#][^?#@=]*+=~', $rest, $matches, \PREG_OFFSET_CAPTURE) ? $matches[0][1] : \strlen($rest);
+
+        if (\str_contains($host, '@')) {
+            // Neither is the scope of a package: `/@scope/name`.
+            $scope = \strpos($rest, '/@', $length);
+            $end = \strrpos(\substr($rest, 0, false === $scope ? $parameters : \min($scope, $parameters)), '@');
+
+            return \substr($rest, 0, (int) $end);
+        }
+
+        $end = \strrpos(\substr($rest, 0, $parameters), '@');
+        // A sentence may go on after a URL, and `user:12#34@host` only looks like a port.
+        $afterPort = \in_array($next, [' ', "\t", "\r", "\n"], true) ? '[:,.;!)]*+' : '';
+        $isHost = 1 === \preg_match('~^(?:\[[^\]]*+\]|[^:]*+)(?<port>:\d++)?' . $afterPort . '$~D', $host, $matches);
+        if ($isHost && (!isset($matches['port']) || false === $end || !\in_array($next, ['?', '#'], true))) {
+            return '';
+        }
+
+        if (false === $end) {
+            $end = \strrpos($rest, '@');
+        }
+
+        return false === $end ? '' : \substr($rest, 0, $end);
+    }
+
+    /**
+     * @param non-empty-string $separator a pattern with the separator in a group
+     */
+    private function maskParameters(string $parameters, string $separator, int $maxLength, int $urlDepth): string
+    {
+        if (\strlen($parameters) > self::MAX_PARAMETER_BYTES) {
+            return self::HIDDEN;
+        }
+
+        $parts = \preg_split($separator, $parameters, flags: \PREG_SPLIT_DELIM_CAPTURE);
+        if (false === $parts) {
+            return self::HIDDEN;
+        }
+
+        foreach ($parts as $index => $part) {
+            // A URL without a name, or a route in a fragment: `#/login?code=abc`.
+            $masked = $this->maskUrlInText($part, $urlDepth + 1);
+            if ($masked !== $part) {
+                $parts[$index] = $part = 1 === \preg_match(self::URL, $part) ? $masked : $this->encodeUrl($masked);
+            }
+
+            [$name, $value] = [...\explode('=', $part, 2), ''];
+            if ('' === $value) {
+                continue;
+            }
+
+            $decoded = \rawurldecode($value);
+            $decodedName = \rawurldecode($name);
+            if ($this->isSecret($decodedName)) {
+                $parts[$index] = $name . '=' . self::HIDDEN;
+
+                continue;
+            }
+
+            $masked = $this->maskText($decoded, $decodedName, $maxLength, $urlDepth + 1);
+            if ($masked !== \mb_scrub($decoded, 'UTF-8')) {
+                $parts[$index] = $name . '=' . (1 === \preg_match(self::URL, $masked) ? $this->encodeUrl($masked) : $masked);
+            }
+        }
+
+        return \implode('', $parts);
+    }
+
+    /**
+     * Only what would make the parameters of a URL look like those of the outer one.
+     */
+    private function encodeUrl(string $url): string
+    {
+        return \str_replace(['%', '&', '#'], ['%25', '%26', '%23'], $url);
     }
 
     private function shorten(string $text, int $maxLength): string

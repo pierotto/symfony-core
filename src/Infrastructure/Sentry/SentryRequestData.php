@@ -65,26 +65,19 @@ final readonly class SentryRequestData
         }
 
         if (\is_string($data['url'] ?? null)) {
-            $data['url'] = $this->maskUrl($data['url']);
+            $data['url'] = $this->masker->maskUrl($data['url']);
         }
 
         if (\is_array($data['headers'] ?? null)) {
             foreach ($data['headers'] as $name => $value) {
                 $isAddress = 'referer' === Strings::lower((string) $name);
                 $data['headers'][$name] = $isAddress && \is_array($value)
-                    ? \array_map(fn (mixed $line): mixed => \is_string($line) ? $this->maskUrl($line) : $line, $value)
+                    ? \array_map(fn (mixed $line): mixed => \is_string($line) ? $this->masker->maskUrl($line) : $line, $value)
                     : $this->masker->mask($value, (string) $name);
             }
         }
 
         return $data;
-    }
-
-    private function maskUrl(string $url): string
-    {
-        $parts = \explode('?', $url, 2);
-
-        return isset($parts[1]) ? $parts[0] . '?' . $this->masker->maskQuery($parts[1]) : $url;
     }
 
     private function readBody(Request $request): mixed

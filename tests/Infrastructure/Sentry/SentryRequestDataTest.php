@@ -181,6 +181,178 @@ final class SentryRequestDataTest extends TestCase
         ], $sent);
     }
 
+    #[DataProvider('urls')]
+    public function testHidesSecretsInAUrl(string $url, string $expected): void
+    {
+        self::assertSame(['link' => $expected, 'nested' => [['link' => $expected]]], $this->send($this->json(['link' => $url, 'nested' => [['link' => $url]]]))['data'] ?? null);
+
+        $address = $this->send(null, ['url' => $url, 'headers' => ['Referer' => [$url]]]);
+        self::assertSame(['url' => $expected, 'headers' => ['Referer' => [$expected]]], $address);
+
+        $query = (new RequestDataMasker(['=code']))->maskQuery('next=' . \rawurlencode($url));
+        self::assertStringNotContainsString('&', $query);
+        self::assertSame('next=' . $expected, \rawurldecode($query));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function urls(): iterable
+    {
+        yield 'credentials and a token' => ['https://user:heslo@host/a?token=abc&page=2', 'https://[hidden]@host/a?token=[hidden]&page=2'];
+        yield 'no path' => ['https://user:heslo@host?token=abc', 'https://[hidden]@host?token=[hidden]'];
+        yield 'only a user, it may be a token' => ['https://ghp_abc@host/a', 'https://[hidden]@host/a'];
+        yield 'another scheme' => ['mysql://root:heslo@localhost:3306/app', 'mysql://[hidden]@localhost:3306/app'];
+        yield 'compound scheme' => ['jdbc:mysql://root:heslo@localhost/app', 'jdbc:mysql://[hidden]@localhost/app'];
+        yield 'no scheme' => ['//user:heslo@host/a', '//[hidden]@host/a'];
+        yield 'only a path' => ['/reset?token=abc&page=2', '/reset?token=[hidden]&page=2'];
+        yield 'backslashes' => ['https:\\\\user:heslo@host\\a', 'https:\\\\[hidden]@host\\a'];
+        yield 'at sign in a password' => ['https://user:he@slo@host/a', 'https://[hidden]@host/a'];
+        yield 'slash in a password' => ['https://user:he/slo@host/a', 'https://[hidden]@host/a'];
+        yield 'question mark in a password' => ['https://user:he?slo@host/a?page=2', 'https://[hidden]@host/a?page=2'];
+        yield 'hash in a password' => ['https://user:he#slo@host/a', 'https://[hidden]@host/a'];
+        yield 'space in a password' => ['https://user:he slo@host/a', 'https://[hidden]@host/a'];
+        yield 'at sign and a slash in a password' => ['https://user:h@e/s=lo@host/a?page=2', 'https://[hidden]@host/a?page=2'];
+        yield 'at sign and a question mark in a password' => ['https://user:h@e?slo@host/a?page=2', 'https://[hidden]@host/a?page=2'];
+        foreach (['/heslo', '?heslo', '#heslo', '12#heslo', '12?heslo'] as $password) {
+            yield 'password ' . $password => ['https://user:' . $password . '@host/a', 'https://[hidden]@host/a'];
+        }
+        yield 'scope of a package' => ['https://user:heslo@host/@scope/pkg', 'https://[hidden]@host/@scope/pkg'];
+        yield 'URL as a parameter' => ['https://host/?https://user:heslo@inner/?page=2&page=1', 'https://host/?https://[hidden]@inner/?page=2&page=1'];
+        yield 'encoded URL as a parameter' => ['https://host/?https%3A%2F%2Fuser%3Aheslo%40inner%2F&page=1', 'https://host/?https://[hidden]@inner/&page=1'];
+        yield 'URL as a fragment' => ['https://host/?page=1#https://user:heslo@inner/', 'https://host/?page=1#https://[hidden]@inner/'];
+        yield 'encoded URL as a fragment' => ['https://host/?page=1#https%3A%2F%2Fuser%3Aheslo%40inner%2F', 'https://host/?page=1#https://[hidden]@inner/'];
+        yield 'encoded route as a fragment' => ['https://host/?page=1#%2Flogin%3Ftoken%3Dabc', 'https://host/?page=1#/login?token=[hidden]'];
+        yield 'URL after a space in a form' => ['https://host/?next=+https%3A%2F%2Fuser%3Aheslo%40inner%2F', 'https://host/?next=+https://[hidden]@inner/'];
+        yield 'parameter in a password' => ['https://user:h?e=slo@host/a', 'https://[hidden]@host/a'];
+        yield 'e-mail next to credentials' => ['https://user:he/slo@host/a?email=karel@example.com', 'https://[hidden]@host/a?email=karel@example.com'];
+        yield 'port parse_url() refuses' => ['https://user:heslo@host:99999/a?token=abc', 'https://[hidden]@host:99999/a?token=[hidden]'];
+        yield 'host parse_url() refuses' => ['https:///user:heslo@host?token=abc', 'https:///[hidden]@host?token=[hidden]'];
+        yield 'token in a fragment' => ['https://host/a?page=2#access_token=abc&state=1', 'https://host/a?page=2#access_token=[hidden]&state=1'];
+        yield 'only a fragment' => ['https://host/a#access_token=abc', 'https://host/a#access_token=[hidden]'];
+        yield 'hash in a token' => ['https://host/?token=ab#cd', 'https://host/?token=[hidden]'];
+        yield 'hash and a slash in a token' => ['https://host/?token=ab#/cd', 'https://host/?token=[hidden]'];
+        yield 'route in a fragment' => ['https://host/#/login?code=abc&page=2', 'https://host/#/login?code=[hidden]&page=2'];
+        yield 'encoded name' => ['https://host/?api%5Fkey=abc', 'https://host/?api%5Fkey=[hidden]'];
+        yield 'number of a person' => ['https://host/?birthNumber=900101/1234', 'https://host/?birthNumber=######/####'];
+        yield 'URL in a parameter' => [
+            'https://host/?next=https%3A%2F%2Fuser%3Aheslo%40inner%2F%3Ftoken%3Dabc%26page%3D2%23top&page=1',
+            'https://host/?next=https://[hidden]@inner/?token=[hidden]%26page=2%23top&page=1',
+        ];
+        yield 'URL in a parameter, not encoded' => ['https://host/?next=https://user:heslo@inner/?token=abc&page=1', 'https://host/?next=https://[hidden]@inner/?token=[hidden]&page=1'];
+        yield 'URL in a parameter, encoded twice' => ['https://host/?next=' . \rawurlencode(\rawurlencode('https://user:heslo@inner/')), 'https://host/?next=https://[hidden]@inner/'];
+    }
+
+    #[DataProvider('harmless')]
+    public function testKeepsATextWithoutSecrets(string $text): void
+    {
+        self::assertSame(['text' => $text], $this->send($this->json(['text' => $text]))['data'] ?? null);
+
+        $query = 'text=' . \rawurlencode($text) . '&page=2';
+        self::assertSame($query, (new RequestDataMasker())->maskQuery($query));
+
+        self::assertSame($text, (new RequestDataMasker())->maskUrl($text));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function harmless(): iterable
+    {
+        yield 'URL' => ['https://example.com:8080/a%20b/?q=Jan+Nov%C3%A1k&x[]=1&&flag&e=#top'];
+        yield 'at sign in a path' => ['https://example.com/@karel'];
+        yield 'at sign in a path after a port' => ['http://localhost:5173/@vite/client'];
+        yield 'e-mail in a parameter' => ['https://example.com/?email=karel@example.com'];
+        yield 'address of IPv6' => ['http://[::1]:8080/@karel'];
+        yield 'empty credentials' => ['https://@example.com/'];
+        yield 'encoded URL in a parameter' => ['https://example.com/?next=https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D%2525'];
+        yield 'encoded URL' => ['https%3A%2F%2Fexample.org%2F%3Fa%3D1'];
+        yield 'bytes in another encoding' => ['https://example.com/?q=Nov%E1k&next=https%3A%2F%2Fexample.org%2F%3Fq%3D%25E1'];
+        yield 'text after a URL' => ['https://example.com nefunguje, pište na: karel@example.com'];
+        yield 'text after a port' => ['https://example.com:8080, pište na karel@example.com'];
+        yield 'text after a colon' => ['https://example.com: pište na karel@example.com'];
+        yield 'text' => ['Kolik je 50 % z 10? Pište na karel@example.com / 777 123 456 #1'];
+        yield 'path' => ['/home/karel@example.com/a: b'];
+        yield 'mailto' => ['mailto:karel@example.com?subject=Dotaz'];
+    }
+
+    public function testHidesSecretsInAnEncodedUrl(): void
+    {
+        self::assertSame('https://[hidden]@host?token=[hidden]', (new RequestDataMasker())->maskUrl('https%3A%2F%2Fuser%3Aheslo%40host%3Ftoken%3Dabc'));
+        self::assertSame(['link' => 'https://[hidden]@host?token=[hidden]'], $this->send($this->json(['link' => 'https%3A%2F%2Fuser%3Aheslo%40host%3Ftoken%3Dabc']))['data'] ?? null);
+    }
+
+    public function testHidesSecretsInAUrlBeforeItShortensIt(): void
+    {
+        $password = \str_repeat('heslo', 300);
+        $path = \str_repeat('a', 985);
+
+        self::assertSame([
+            'password' => '[hidden]',
+            'long' => 'https://[hidden]@host/',
+            'cut' => 'https://h/' . $path . '?toke... [1010 characters]',
+            'harmless' => 'https://h/' . \str_repeat('b', 990) . '... [1100 characters]',
+        ], $this->send($this->json([
+            'password' => 'https://user:heslo@host/',
+            'long' => 'https://user:' . $password . '@host/',
+            'cut' => 'https://h/' . $path . '?token=abc',
+            'harmless' => 'https://h/' . \str_repeat('b', 1090),
+        ]))['data'] ?? null);
+    }
+
+    public function testHidesCredentialsInAFieldWithANumber(): void
+    {
+        self::assertSame(['birthNumber' => 'https://[hidden]@host/##'], $this->send($this->json(['birthNumber' => 'https://user:heslo@host/12']))['data'] ?? null);
+    }
+
+    public function testHidesSecretsInAUrlWithInvalidUtf8(): void
+    {
+        $url = "https://us\xFFer:he\xFFslo@host/\xFF?tok%FFen=1&token=a\xFFbc&q=\xFF";
+        $expected = 'https://[hidden]@host/??tok%FFen=1&token=[hidden]&q=?';
+
+        self::assertSame(['link' => $expected], $this->send(Request::create('/', 'POST', ['link' => $url]))['data'] ?? null);
+        self::assertSame(['url' => $expected], $this->send(null, ['url' => $url]));
+    }
+
+    public function testHidesAUrlNestedTooDeep(): void
+    {
+        $url = 'https://user:heslo@host/?token=abc';
+        for ($i = 0; $i < 20; ++$i) {
+            $url = 'https://host/?next=' . \rawurlencode($url);
+        }
+
+        $sent = $this->send(null, ['url' => $url])['url'] ?? null;
+
+        self::assertIsString($sent);
+        self::assertStringStartsWith('https://host/?next=https://host/?next', $sent);
+        self::assertStringEndsWith('[hidden]', $sent);
+        self::assertStringNotContainsString('heslo', $sent);
+        self::assertStringNotContainsString('abc', $sent);
+    }
+
+    public function testHidesASecretWithAQuestionMarkInItsName(): void
+    {
+        self::assertSame(
+            'password?=[hidden]&token?x=[hidden]&birthNumber?=######',
+            (new RequestDataMasker())->maskQuery('password?=abc&token?x=abc&birthNumber?=900101'),
+        );
+    }
+
+    /**
+     * Running out of memory cannot be caught, the event would be lost.
+     */
+    public function testDoesNotSplitAHugeUrl(): void
+    {
+        $url = 'https://user:heslo@host/?' . \str_repeat('a&', 2_000_000);
+        \memory_reset_peak_usage();
+        $before = \memory_get_usage();
+
+        $sent = $this->send(Request::create('/', 'POST', ['link' => $url]))['data'] ?? null;
+
+        self::assertSame(['link' => 'https://[hidden]@host/?[hidden]'], $sent);
+        self::assertLessThan(40_000_000, \memory_get_peak_usage() - $before);
+    }
+
     public function testAddsNothingToARequestWithoutABody(): void
     {
         self::assertSame(['method' => 'GET'], $this->send(Request::create('/'), ['method' => 'GET']));
