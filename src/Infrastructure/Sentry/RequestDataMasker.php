@@ -19,7 +19,7 @@ final readonly class RequestDataMasker
      */
     private const array SECRETS = [
         'pass', 'passphrase', 'pwd', 'secret', 'secrets', 'token', 'tokens', 'jwt', 'authorization', 'credential',
-        'credentials', 'code verifier', 'otp', 'totp', 'pin', 'cvc', 'cvv',
+        'credentials', 'code verifier', 'otp', 'totp', 'pin', 'cvc', 'cvv', 'php auth pw', 'php auth digest',
     ];
 
     /**
@@ -38,6 +38,8 @@ final readonly class RequestDataMasker
     private const int MAX_BYTES = 100_000;
 
     private const int MAX_DEPTH = 10;
+
+    private const int MAX_NAME_LENGTH = 100;
 
     /**
      * The length of a text and the number of items, the next pair is used when the previous one is not enough.
@@ -144,7 +146,7 @@ final readonly class RequestDataMasker
             $masked = [];
             foreach (\array_slice($value, 0, $maxItems, true) as $key => $item) {
                 // An item of a list is named by the list.
-                $masked[\is_string($key) ? $this->shorten($key, 100) : $key] = $this->maskValue($item, \is_string($key) ? $key : $name, $maxLength, $maxItems, $depth + 1);
+                $masked[\is_string($key) ? $this->describeLongName($key, $masked) : $key] = $this->maskValue($item, \is_string($key) ? $key : $name, $maxLength, $maxItems, $depth + 1);
             }
             if (\count($value) > $maxItems) {
                 $masked['...'] = \sprintf('[%d more items]', \count($value) - $maxItems);
@@ -162,6 +164,26 @@ final readonly class RequestDataMasker
         }
 
         return $this->contains($name, $this->numbers) ? $this->maskDigits((string) $value) : $value;
+    }
+
+    /**
+     * A name that long is rather a text sent by mistake, and there is no telling what in it is a secret.
+     *
+     * @param array<mixed> $used
+     */
+    private function describeLongName(string $name, array $used): string
+    {
+        $scrubbed = \mb_scrub($name, 'UTF-8');
+        if (Strings::length($scrubbed) <= self::MAX_NAME_LENGTH) {
+            return $scrubbed;
+        }
+
+        $description = $unique = \sprintf('[name of %d bytes]', \strlen($name));
+        for ($number = 2; \array_key_exists($unique, $used); ++$number) {
+            $unique = $description . ' ' . $number;
+        }
+
+        return $unique;
     }
 
     private function maskText(string $text, string $name, int $maxLength, int $urlDepth): string

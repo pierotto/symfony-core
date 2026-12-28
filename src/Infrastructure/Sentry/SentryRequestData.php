@@ -20,6 +20,16 @@ final readonly class SentryRequestData
      */
     private const int MAX_BYTES = 500_000;
 
+    /**
+     * The start of a decoded body, a sign of UTF-8 may be there first.
+     */
+    private const string JSON = '~^(?:\xEF\xBB\xBF)?[\s+]*+[\[{"]~';
+
+    /**
+     * PHP turns a space inside a name into an underscore.
+     */
+    private const string JSON_NAME = '~^[\s_]*+\{|"~';
+
     public function __construct(
         private RequestStack $requestStack,
         private RequestDataMasker $masker,
@@ -83,6 +93,13 @@ final readonly class SentryRequestData
     private function readBody(Request $request): mixed
     {
         $fields = \array_replace_recursive($request->request->all(), $this->describeFiles($request->files->all()));
+        if ($this->isJsonSentAsForm($request, $fields)) {
+            // PHP does not keep the content of a multipart form.
+            $size = \strlen($request->getContent());
+
+            return \sprintf('[JSON sent as a form, %d bytes]', 0 === $size ? (int) $request->headers->get('Content-Length') : $size);
+        }
+
         if ([] !== $fields) {
             return $this->masker->mask($fields);
         }
@@ -108,6 +125,29 @@ final readonly class SentryRequestData
             // Not the text itself, there is no telling what in it is a secret.
             return \sprintf('[invalid JSON: %s, %d bytes]', $exception->getMessage(), $size);
         }
+    }
+
+    /**
+     * PHP drops a field whose name starts with a bracket, so a list shows only in the content. A multipart form
+     * shows only in the names.
+     *
+     * @param array<mixed> $fields
+     */
+    private function isJsonSentAsForm(Request $request, array $fields): bool
+    {
+        // An application may put the names of another body among the fields, and those can be anything.
+        if (1 !== \preg_match('~^\s*+(?:application/x-www-form-urlencoded|multipart/form-data)~i', (string) $request->headers->get('Content-Type'))) {
+            return false;
+        }
+
+        if (\array_any(\array_keys($fields), static fn (int|string $name): bool => 1 === \preg_match(self::JSON_NAME, (string) $name))) {
+            return true;
+        }
+
+        // Only the start, a large form would take the memory twice.
+        $start = (string) \stream_get_contents($request->getContent(true), 1000);
+
+        return 1 === \preg_match(self::JSON, \rawurldecode($start));
     }
 
     /**

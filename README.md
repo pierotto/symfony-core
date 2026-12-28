@@ -138,11 +138,14 @@ symfony_core:
 | a list over 100 items | the first 100 and the number of the rest |
 | data over 100 kB in total | shortened more, Sentry would refuse the whole event |
 | an uploaded file | its name and type |
-| JSON that is broken or over 500 kB, another type of body | the reason and the size |
+| JSON that is broken or over 500 kB, JSON sent as a form, another type of body | the reason and the size |
+| a name of a field over 100 characters | its size |
 | everything else, names, e-mails and addresses included | as it came |
 
 - Names are compared by whole words: `password` covers `newPassword` and `user[password_again]`, `pin` does not cover `shipping`. Add the names your application uses. `=code` is only a field with that whole name, not a `countryCode`. A name that ends with `id` is a record, not a secret.
 - The address of the request, its query string and the headers are masked by the same names. A secret in the path is not, neither is one in a message of an exception or in a breadcrumb. A filter of your own that hides those has to stay.
+- Of HTTP Basic the user stays readable, the password and the whole of HTTP Digest do not.
+- JSON sent as a form is told by the start of the body, or by a name that starts with `{` or contains `"`. JSON in a value of a usual field, and another text sent as a form, such as XML, are not looked for and a secret in them stays readable.
 - A URL is a value that starts with a scheme and `//`, or with a slash, an encoded one too. Its parameters and its fragment are masked, and so is a URL inside them. A URL in the middle of a text is not looked for. Parameters over 50 kB are hidden whole. A password that is not encoded may be missed, whole or a part of it, where it reads as another part of a URL: `user:12/34@host` as a port and a path, `user:a@b?c=d@host` as a parameter.
 - Personal data goes to Sentry. Say so in the records of processing, and give access only to those who need it.
 - An application with a `before_send` of its own injects the service and calls `$this->sentryRequestData->addTo($event)`.
