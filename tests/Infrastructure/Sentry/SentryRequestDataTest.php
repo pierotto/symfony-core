@@ -121,7 +121,7 @@ final class SentryRequestDataTest extends TestCase
     public static function large(): iterable
     {
         yield 'many long texts' => [\array_fill(0, 100, \array_fill_keys(\range('a', 'j'), \str_repeat('x', 400))), 'xxxx... [400 characters]'];
-        yield 'long name of a field' => [[\str_repeat('n', 300_000) => 1], 'nnnn... [300000 characters]'];
+        yield 'long name of a field' => [[\str_repeat('n', 300_000) => 1], '[name of 300000 bytes]'];
         yield 'too much even when shortened' => [\array_fill(0, 10, \array_fill(0, 10, \array_fill(0, 10, \array_fill(0, 10, 'abcdefghij')))), '[too much data, '];
     }
 
@@ -353,6 +353,108 @@ final class SentryRequestDataTest extends TestCase
         self::assertLessThan(40_000_000, \memory_get_peak_usage() - $before);
     }
 
+    #[DataProvider('authorizations')]
+    public function testHidesAPasswordInTheHeadersSymfonyAdds(string $authorization, string $name, string $expected): void
+    {
+        $request = Request::create('/', server: ['HTTP_AUTHORIZATION' => $authorization] + ('php-auth-digest' === $name ? [] : ['PHP_AUTH_USER' => 'karel', 'PHP_AUTH_PW' => 'Secret1']));
+
+        $headers = $this->send(null, ['headers' => $request->headers->all()])['headers'] ?? null;
+
+        self::assertIsArray($headers);
+        self::assertSame('[hidden]', $headers['authorization']);
+        self::assertSame('php-auth-user' === $name ? [$expected] : $expected, $headers[$name]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function authorizations(): iterable
+    {
+        yield 'password' => ['Basic ' . \base64_encode('karel:Secret1'), 'php-auth-pw', '[hidden]'];
+        yield 'user' => ['Basic ' . \base64_encode('karel:Secret1'), 'php-auth-user', 'karel'];
+        yield 'digest' => ['Digest username="karel", response="abc"', 'php-auth-digest', '[hidden]'];
+    }
+
+    #[DataProvider('jsonForms')]
+    public function testDescribesJsonSentAsAForm(string $content): void
+    {
+        self::assertSame(\sprintf('[JSON sent as a form, %d bytes]', \strlen($content)), $this->send($this->form($content))['data'] ?? null);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function jsonForms(): iterable
+    {
+        yield 'object' => ['{"currentPassword":"tajne"}'];
+        yield 'equals sign' => ['{"note":"a=b","currentPassword":"tajne"}'];
+        yield 'ampersand' => ['{"note":"a&b=c","currentPassword":"tajne"}'];
+        yield 'list inside' => ['{"users":[{"password":"tajne"}],"note":"a=b"}'];
+        yield 'dots and spaces' => ['{ "user.name": "a b", "password": "tajne" }'];
+        yield 'list' => ['[{"password":"tajne"}]'];
+        yield 'list of texts' => ['["tajne","a=b"]'];
+        yield 'list of numbers' => ['[123456, 1]'];
+        yield 'list of lists' => ['[[123456],[1]]'];
+        yield 'list with an ampersand' => ['[{"note":"a&b=c","password":"tajne"}]'];
+        yield 'list with an ampersand, encoded in part' => ['%5B%7B%22note%22:%22a&b=c%22,%22password%22:%22tajne%22%7D%5D'];
+        yield 'text' => ['"tajne"'];
+        yield 'space at the start' => ['  {"password":"tajne"}'];
+        yield 'space before a list' => [' [ {"password":"tajne"}]'];
+        yield 'line break at the start' => ["\r\n\t{\"password\":\"tajne\"}"];
+        yield 'mark of UTF-8 at the start' => ["\u{FEFF}{\"password\":\"tajne\"}"];
+        yield 'encoded' => [\rawurlencode('{"note":"a=b&c","password":"tajne"}')];
+        yield 'encoded list' => [\rawurlencode('[{"password":"tajne"}]')];
+        yield 'without quotes' => ['{password: tajne}'];
+        yield 'broken' => ['{"password":"tajne'];
+        yield 'long' => ['{"note":"' . \str_repeat('a', 200) . '","password":"tajne"}'];
+    }
+
+    public function testDescribesJsonInANameOfAMultipartForm(): void
+    {
+        $request = Request::create('/', 'POST', ['{"password":"tajne"}' => ''], server: ['CONTENT_TYPE' => 'multipart/form-data; boundary=x', 'CONTENT_LENGTH' => '120']);
+
+        self::assertSame('[JSON sent as a form, 120 bytes]', $this->send($request)['data'] ?? null);
+    }
+
+    public function testKeepsUsualNamesInAForm(): void
+    {
+        $content = 'user[address][city]=Praha&user[first.name]=Karel&_token=abc&_method=PUT&ids[]=1&ids[]=2&first.name=Jan&note={"a":1}&' . \str_repeat('n', 100) . '=1';
+
+        self::assertSame([
+            'user' => ['address' => ['city' => 'Praha'], 'first.name' => 'Karel'],
+            '_token' => '[hidden]',
+            '_method' => 'PUT',
+            'ids' => ['1', '2'],
+            'first_name' => 'Jan',
+            'note' => '{"a":1}',
+            \str_repeat('n', 100) => '1',
+        ], $this->send($this->form($content))['data'] ?? null);
+    }
+
+    public function testReplacesALongNameInAForm(): void
+    {
+        $long = \str_repeat('tajne', 21);
+
+        self::assertSame([
+            '[name of 105 bytes]' => '1',
+            '[name of 105 bytes] 2' => '2',
+            'user' => ['[name of 105 bytes]' => '3'],
+        ], $this->send($this->form($long . '=1&' . \strtoupper($long) . '=2&user[' . $long . ']=3'))['data'] ?? null);
+    }
+
+    /**
+     * An application may put a decoded body among the fields of a form.
+     */
+    public function testKeepsAnyNameInJson(): void
+    {
+        $data = ['{"a"}' => '1', 'size 5"' => '2', '_x]' => '3'];
+        $request = $this->json($data);
+        self::assertSame(['data' => $data], $this->send($request));
+
+        $request->request->replace($data);
+        self::assertSame(['data' => $data], $this->send($request));
+    }
+
     public function testAddsNothingToARequestWithoutABody(): void
     {
         self::assertSame(['method' => 'GET'], $this->send(Request::create('/'), ['method' => 'GET']));
@@ -379,6 +481,16 @@ final class SentryRequestDataTest extends TestCase
     private function json(array $data): Request
     {
         return Request::create('/', 'POST', server: ['CONTENT_TYPE' => 'application/ld+json; charset=utf-8'], content: \json_encode($data, \JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Parsed by PHP, it changes the names.
+     */
+    private function form(string $content): Request
+    {
+        \parse_str($content, $fields);
+
+        return Request::create('/', 'POST', $fields, server: ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'], content: $content);
     }
 
     /**
