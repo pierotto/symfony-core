@@ -6,6 +6,7 @@ namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Exception\EntityManagerClosed;
 use Doctrine\ORM\ORMInvalidArgumentException;
 use Doctrine\ORM\Tools\SchemaTool;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
@@ -137,24 +138,47 @@ final class DoctrineTransactionTest extends KernelTestCase
         self::assertSame(['First', 'Second'], $this->storedTitles());
     }
 
-    public function testAFailedInnerRunKeepsTheOuterOne(): void
+    public function testAFailedInnerRunFailsTheOuterOneToo(): void
+    {
+        try {
+            $this->transaction->run(function (): void {
+                $this->article->title = 'Changed, not flushed yet';
+
+                try {
+                    $this->transaction->run(static function (): void {
+                        throw new \LogicException('Refused');
+                    });
+                } catch (\LogicException) {
+                }
+            });
+            self::fail('The outer run lost its change and did not say so.');
+        } catch (EntityManagerClosed) {
+        }
+
+        self::assertSame(['First'], $this->storedTitles());
+        self::assertFalse($this->entityManager->getConnection()->isTransactionActive());
+    }
+
+    public function testASuccessfulInnerRunIsSavedWithTheOuterOne(): void
     {
         $this->transaction->run(function (): void {
-            $this->entityManager->persist(new Article(new Ulid(), 'Outer'));
-            $this->entityManager->flush();
-
-            try {
-                $this->transaction->run(function (): void {
-                    $this->entityManager->persist(new Article(new Ulid(), 'Inner'));
-                    $this->entityManager->flush();
-
-                    throw new \LogicException('Refused');
-                });
-            } catch (\LogicException) {
-            }
+            $this->article->title = 'Outer';
+            $this->transaction->run(function (): void {
+                $this->entityManager->persist(new Article(new Ulid(), 'Inner'));
+            });
         });
 
-        self::assertSame(['First', 'Outer'], $this->storedTitles());
+        self::assertSame(['Inner', 'Outer'], $this->storedTitles());
+    }
+
+    public function testRefusesToLockAnEntityThatIsNotSavedYet(): void
+    {
+        $article = new Article(new Ulid(), 'New');
+        $this->entityManager->persist($article);
+
+        $this->expectException(ORMInvalidArgumentException::class);
+
+        $this->transaction->run(static fn (): null => null, $article);
     }
 
     /**

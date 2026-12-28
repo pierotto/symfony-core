@@ -21,6 +21,17 @@ jobs:
         symfony: ['8.1.*', '8.*']
     env:
       SYMFONY_REQUIRE: ${{ matrix.symfony }}
+      TEST_MARIADB_HOST: 127.0.0.1
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: test
+          MARIADB_DATABASE: test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,7 +40,7 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
-          extensions: imagick, intl
+          extensions: imagick, intl, mysqli, pdo_mysql
           tools: flex
       # Without it ImageMagick lists HEIC but cannot decode it.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libheif-plugin-libde265

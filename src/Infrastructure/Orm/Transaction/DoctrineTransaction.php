@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore\Infrastructure\Orm\Transaction;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\ORMInvalidArgumentException;
@@ -40,9 +42,9 @@ final readonly class DoctrineTransaction implements TransactionInterface
             return $result;
         } catch (\Throwable $exception) {
             $this->rollBack($connection, $outerLevel);
-            $this->forgetEntities();
+            $this->forgetEntities($outerLevel);
 
-            throw $exception;
+            throw $this->findCause($exception);
         }
     }
 
@@ -56,6 +58,10 @@ final readonly class DoctrineTransaction implements TransactionInterface
         }
 
         $unitOfWork = $entityManager->getUnitOfWork();
+        if ($unitOfWork->isScheduledForInsert($entity)) {
+            throw new ORMInvalidArgumentException('An entity that is not saved yet has no row to lock.');
+        }
+
         $metadata = $entityManager->getClassMetadata($entity::class);
         $locked = $unitOfWork->getEntityPersister($metadata->name)->load(
             \array_combine($metadata->getIdentifierFieldNames(), $unitOfWork->getEntityIdentifier($entity)),
@@ -89,20 +95,36 @@ final readonly class DoctrineTransaction implements TransactionInterface
     }
 
     /**
-     * They hold what was rolled back, the next `flush()` must not save it. Doctrine closes the entity
-     * manager when a `flush()` fails, a worker needs a new one for its next message.
+     * They hold what was rolled back, the next `flush()` must not save it. A worker needs an open entity
+     * manager for its next message. An outer transaction must not get one: whoever catches the failure
+     * inside it would go on without the changes that were lost here, and save the rest.
      */
-    private function forgetEntities(): void
+    private function forgetEntities(int $outerLevel): void
     {
-        $entityManager = $this->getEntityManager();
+        $this->getEntityManager()->close();
 
-        if ($entityManager->isOpen()) {
-            $entityManager->clear();
+        if (0 === $outerLevel) {
+            $this->managerRegistry->resetManager();
+        }
+    }
 
-            return;
+    /**
+     * When a `flush()` fails on a deadlock, Doctrine rolls back to a savepoint that is gone and throws that
+     * failure instead. The caller decides by the first one whether to try again.
+     */
+    private function findCause(\Throwable $exception): \Throwable
+    {
+        if (!$exception instanceof DriverException) {
+            return $exception;
         }
 
-        $this->managerRegistry->resetManager();
+        for ($cause = $exception; null !== $cause; $cause = $cause->getPrevious()) {
+            if ($cause instanceof RetryableException) {
+                return $cause;
+            }
+        }
+
+        return $exception;
     }
 
     private function getEntityManager(): EntityManagerInterface

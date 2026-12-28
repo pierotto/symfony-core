@@ -602,11 +602,11 @@ if ($paid) {
 
 `run()` calls the work inside one transaction, flushes, commits and returns its result. There is nothing to open or close by hand.
 
-- **Locks.** The entities after the work are locked for writing in the order they are given and read again, before the work starts. Decide inside the work, a value read earlier may be out of date. Changes made to them before `run()` and not saved are lost. Always lock in the same order, otherwise two requests can block each other.
+- **Locks.** The entities after the work are locked for writing in the order they are given and read again, before the work starts. Decide inside the work, a value read earlier may be out of date. Changes made to them before `run()` and not saved are lost, and an entity that is not saved yet cannot be locked. Only the given entities are read again: when you lock a parent to count its children, count them with a query. Always lock in the same order, otherwise two requests can block each other.
 - **A deleted row.** An `EntityNotFoundException` is thrown and the work does not start.
-- **A failure.** Nothing is saved, the exception goes on, and all entities are detached: load them again before you continue. The entity manager and the connection work again, also after a failed `flush()` and after a deadlock, so a worker can go on with its next message.
-- **A run inside a run** is a savepoint. When the inner one fails and the outer one catches it, the outer one still saves its own changes, but its entities are detached too.
-- **Nothing is repeated** after a deadlock. In a message handler let the exception go, the retry of Messenger loads everything again.
+- **A failure.** Nothing is saved, the exception goes on, and all entities are detached: load them again before you continue. The entity manager and the connection work again, also after a failed `flush()` and after a deadlock, so a worker can go on with its next message. `isOpen()` therefore does not tell that something failed, catch the exception instead.
+- **A run inside a run** belongs to the outer one and is saved with it. When the inner one fails, the outer one cannot be saved anymore: it ends with `EntityManagerClosed` even if it catches the failure.
+- **Nothing is repeated** after a deadlock, the `DeadlockException` is thrown on. In a message handler let the exception go, the retry of Messenger loads everything again.
 - **Other systems.** Do not call them inside, the lock would wait for them and a rollback does not take the call back. Send a message to a broker after `run()`. A Messenger transport in the same database is the exception: dispatched inside, the message is saved together with the data.
 
 In a transaction that has already read from the database, MariaDB refuses to lock a row somebody changed since. That is why the locks come first.
