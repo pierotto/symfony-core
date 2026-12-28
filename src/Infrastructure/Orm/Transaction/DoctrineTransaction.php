@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Exception\EntityManagerClosed;
 use Doctrine\ORM\ORMInvalidArgumentException;
 use Doctrine\Persistence\ManagerRegistry;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
@@ -24,6 +25,11 @@ final readonly class DoctrineTransaction implements TransactionInterface
     public function run(\Closure $work, object ...$lock): mixed
     {
         $entityManager = $this->getEntityManager();
+        if (!$entityManager->isOpen()) {
+            // Before the work, which may do something that cannot be taken back.
+            throw EntityManagerClosed::create();
+        }
+
         $connection = $entityManager->getConnection();
         $outerLevel = $connection->getTransactionNestingLevel();
 

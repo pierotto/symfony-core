@@ -159,6 +159,21 @@ final class DoctrineTransactionTest extends KernelTestCase
         self::assertFalse($this->entityManager->getConnection()->isTransactionActive());
     }
 
+    public function testDoesNotStartTheWorkWithAClosedEntityManager(): void
+    {
+        $this->entityManager->close();
+        $ran = false;
+
+        try {
+            $this->transaction->run(static function () use (&$ran): void {
+                $ran = true;
+            });
+            self::fail('The closed entity manager was accepted.');
+        } catch (EntityManagerClosed) {
+            self::assertFalse($ran);
+        }
+    }
+
     public function testASuccessfulInnerRunIsSavedWithTheOuterOne(): void
     {
         $this->transaction->run(function (): void {
