@@ -39,6 +39,7 @@
         "nesbot/carbon": "^3.8",
         "phpunit/phpunit": "^13.0",
         "pierotto/dev-standards": "^1.7",
+        "sentry/sentry": "^4.0",
         "symfony/console": "^8.1",
         "symfony/doctrine-bridge": "^8.1",
         "symfony/framework-bundle": "^8.1",
@@ -50,6 +51,7 @@
         "symfony/uid": "^8.1"
     },
     "suggest": {
+        "sentry/sentry-symfony": "To see in Sentry what the user sent",
         "ext-imagick": "To process uploaded images",
         "ext-intl": "To format money for a locale",
         "symfony/doctrine-bridge": "To use a UUID or a ULID as the identifier of an entity",

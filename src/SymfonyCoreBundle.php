@@ -13,6 +13,8 @@ use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineTransaction;
 use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunPass;
+use Pierotto\SymfonyCore\Infrastructure\Sentry\RequestDataMasker;
+use Pierotto\SymfonyCore\Infrastructure\Sentry\SentryRequestData;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
 use Psr\Clock\ClockInterface as PsrClockInterface;
@@ -53,6 +55,22 @@ final class SymfonyCoreBundle extends AbstractBundle
                     ->info('Seconds a scheduled task may be late, a later one is skipped. Null runs every missed task, as Symfony does.')
                     ->example('3600')
                     ->defaultNull()
+                ->end()
+                ->arrayNode('sentry')
+                    ->info('For the service SentryRequestData, which adds the body of the request to an event in Sentry.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->arrayNode('hidden_fields')
+                            ->info('Fields to hide in addition to passwords, tokens and keys. Whole words: "ticket" covers "loginTicket", "=code" only the whole name "code".')
+                            ->example(['ticket', 'login code'])
+                            ->scalarPrototype()->cannotBeEmpty()->end()
+                        ->end()
+                        ->arrayNode('hidden_digits')
+                            ->info('Fields whose digits to hide in addition to a birth, personal and card number.')
+                            ->example(['account number'])
+                            ->scalarPrototype()->cannotBeEmpty()->end()
+                        ->end()
+                    ->end()
                 ->end()
                 ->append(UploadsExtension::node())
             ->end();
@@ -96,7 +114,7 @@ final class SymfonyCoreBundle extends AbstractBundle
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
-        /** @var array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, uploads: array<string, ProfileConfig>} $config */
+        /** @var array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, sentry: array{hidden_fields: list<string>, hidden_digits: list<string>}, uploads: array<string, ProfileConfig>} $config */
         if (null !== $config['timezone']) {
             $this->assertIsFirst($builder);
         }
@@ -109,6 +127,8 @@ final class SymfonyCoreBundle extends AbstractBundle
         $container->services()
             ->set(SystemClock::class)->args([service(PsrClockInterface::class)])
             ->alias(ClockInterface::class, SystemClock::class)
+            ->set(RequestDataMasker::class)->args([$config['sentry']['hidden_fields'], $config['sentry']['hidden_digits']])
+            ->set(SentryRequestData::class)->args([service('request_stack'), service(RequestDataMasker::class)])
             ->set(DoctrineTransaction::class)->args([service('doctrine')])
             ->alias(TransactionInterface::class, DoctrineTransaction::class)
             ->set(TimestampListener::class)->args([service(ClockInterface::class)])
