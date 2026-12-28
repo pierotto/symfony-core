@@ -7,6 +7,7 @@ namespace Pierotto\SymfonyCore\Domain\Utils;
 use Pierotto\SymfonyCore\Domain\Exception\InvalidUtf8Exception;
 use Symfony\Component\String\CodePointString;
 use Symfony\Component\String\Exception\InvalidArgumentException;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 use Symfony\Component\String\TruncateMode;
 
 final class Strings
@@ -98,8 +99,12 @@ final class Strings
         ])->toString();
     }
 
-    public static function slug(string $text): string
+    public static function slug(string $text, ?string $locale = null): string
     {
+        if (null !== $locale && '' !== $locale) {
+            return new AsciiSlugger()->slug(self::wrap($text)->toString(), '-', $locale)->lower()->toString();
+        }
+
         return self::wrap(self::ascii($text))
             ->lower()
             ->replaceMatches('/[^a-z0-9]++/', '-')

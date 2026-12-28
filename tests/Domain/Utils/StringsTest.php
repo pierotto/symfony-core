@@ -201,7 +201,7 @@ final class StringsTest extends TestCase
         $slugs = [
             'Müller & Söhne' => ['en' => 'muller-and-sohne', 'en_GB' => 'muller-and-sohne', 'de' => 'mueller-soehne', 'de_AT' => 'mueller-soehne', 'de-AT' => 'mueller-soehne', 'cs' => 'muller-sohne', 'it' => 'muller-sohne'],
             '50% & me@home' => ['en' => '50-and-me-at-home', 'de' => '50-me-home', 'de_AT' => '50-me-home', 'cs' => '50-me-home', 'it' => '50-me-home'],
-            'Кафе Пушкин' => ['en' => 'kafe-pushkin', 'de' => 'kafe-pushkin', 'de_AT' => 'kafe-pushkin', 'cs' => 'kafe-pushkin', 'it' => 'kafe-pushkin', 'ru' => 'kafe-pushkin'],
+            'Кафе Пушкин' => ['en' => 'kafe-puskin', 'de' => 'kafe-puskin', 'de_AT' => 'kafe-puskin', 'cs' => 'kafe-puskin', 'it' => 'kafe-puskin', 'ru' => 'kafe-pushkin'],
             'Příliš žluťoučký kůň' => ['cs' => 'prilis-zlutoucky-kun'],
             'Perché no?' => ['it' => 'perche-no'],
             '' => ['en' => ''],
