@@ -6,6 +6,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - the seconds of a `Retry-After` header
 - a generic Doctrine repository that only reads
 - a transaction that locks, saves and cleans up after a failure
+- the identifier of an entity as an integer, a UUID or a ULID
 - the time of creation and of the last edit filled in by itself
 - functions for working with text and numbers
 - exact decimal numbers and money
@@ -24,7 +25,7 @@ composer require pierotto/symfony-core
 
 Without Symfony Flex, add `Pierotto\SymfonyCore\SymfonyCoreBundle` to `config/bundles.php`. It must be the first bundle when you set the [timezone](#timezone).
 
-`Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. The only exception is `symfony/string`, used inside [`Strings`](#strings). `Infrastructure` holds the implementations to extend.
+`Domain` holds what the domain of an application may use, it knows neither Symfony nor Doctrine. The only exceptions are `symfony/string`, used inside [`Strings`](#strings), and the types of `symfony/uid` in the interfaces of an [identifier](#identifier). `Infrastructure` holds the implementations to extend.
 
 ## Timezone
 
@@ -374,47 +375,50 @@ class AppClock extends \Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock im
 }
 ```
 
+## Identifier
+
+| Interface for the domain | Trait for the entity | Column |
+|---|---|---|
+| `HasIntIdInterface` | `IntIdTrait` | `INT AUTO_INCREMENT` |
+| `HasUuidInterface` | `UuidIdTrait` | `BINARY(16)`, or the native type of the database |
+| `HasUlidInterface` | `UlidIdTrait` | the same |
+
+The interfaces are in `Pierotto\SymfonyCore\Domain\Identity`, the traits in `Pierotto\SymfonyCore\Infrastructure\Orm\Mapping`. The last two need `symfony/uid` and `symfony/doctrine-bridge`.
+
+- `hasId()` tells whether there is an identifier. `getId()` before that is an error, it never returns null.
+- An integer comes with `flush()`, a UUID and a ULID already with `persist()`.
+- `getObjectId()` is the identifier as a text, or null.
+- `HasIdInterface` is common to all of them, for code that takes any entity.
+
+Take a UUID for a new entity whose identifier leaves the application, in a URL or an API. Symfony makes version 7, which is ordered by time like a ULID, and it is a standard that databases and other languages know. Keep the kind an existing table has: another one would change every address. Neither is a secret, both tell when the record was created.
+
+The traits have no `setId()` and an identifier made in the constructor is not for them. Write such an entity yourself and implement the interface.
+
 ## Timestamps
 
-An entity that implements an interface from `Pierotto\SymfonyCore\Domain\Timestamp` gets its times when Doctrine saves it. They come from the [clock](#clock), so tests can freeze them. The columns and the methods stay in your entity:
+An entity that implements an interface from `Pierotto\SymfonyCore\Domain\Timestamp` gets its times when Doctrine saves it. They come from the [clock](#clock), so tests can freeze them. The traits add the columns and the methods:
 
 ```php
-#[ORM\Entity]
-class Article implements CreatedAtInterface, UpdatedAtInterface
-{
-    #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
-    private \DateTimeImmutable $createdAt;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Mapping\CreatedAtTrait;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Mapping\IntIdTrait;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Mapping\UpdatedAtTrait;
 
-    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
-    private ?\DateTimeImmutable $updatedAt = null;
+#[ORM\Entity]
+class Article implements ArticleInterface // extends HasIntIdInterface, CreatedAtInterface, UpdatedAtInterface
+{
+    use CreatedAtTrait;
+    use IntIdTrait;
+    use UpdatedAtTrait;
 
     #[NotAnEdit]
     #[ORM\Column(type: Types::INTEGER)]
     private int $views = 0;
-
-    public function getCreatedAt(): \DateTimeImmutable
-    {
-        return $this->createdAt;
-    }
-
-    public function setCreatedAt(\DateTimeImmutable $createdAt): void
-    {
-        $this->createdAt = $createdAt;
-    }
-
-    public function getUpdatedAt(): ?\DateTimeImmutable
-    {
-        return $this->updatedAt;
-    }
-
-    public function setUpdatedAt(\DateTimeImmutable $updatedAt): void
-    {
-        $this->updatedAt = $updatedAt;
-    }
 }
 ```
 
-The interfaces declare the getters as `?\DateTimeImmutable`. Leave the null out, as `getCreatedAt()` does here, when the entity always has the value.
+Both columns are nullable, for rows older than the column. When yours must not be, or has another name, write the property and the methods into the entity instead of the trait, the interface is what counts.
+
+The interfaces declare the getters as `?\DateTimeImmutable`. Leave the null out in your own getter when the entity always has the value.
 
 | Implements | On `persist()` | On an edit |
 |---|---|---|

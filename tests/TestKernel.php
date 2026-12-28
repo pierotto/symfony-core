@@ -44,6 +44,12 @@ class TestKernel extends Kernel
                     'dir' => __DIR__ . '/Infrastructure/Orm/Repository/Fixture',
                     'prefix' => __NAMESPACE__ . '\\Infrastructure\\Orm\\Repository\\Fixture',
                 ],
+                'Mapping' => [
+                    'type' => 'attribute',
+                    'is_bundle' => false,
+                    'dir' => __DIR__ . '/Infrastructure/Orm/Mapping/Fixture',
+                    'prefix' => __NAMESPACE__ . '\\Infrastructure\\Orm\\Mapping\\Fixture',
+                ],
                 'EventListener' => [
                     'type' => 'attribute',
                     'is_bundle' => false,

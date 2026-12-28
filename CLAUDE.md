@@ -5,7 +5,7 @@ Public Symfony bundle with a clock and a generic repository. Behaviour is descri
 ## Rules
 
 - The repository is public. Never mention the projects that use the package, their clients or their problems, in code, tests, commits, issues or PRs.
-- `Domain` depends on neither Symfony nor Doctrine, `Infrastructure` depends on `Domain`. `symfony/string` is allowed only inside `Domain\Utils\Strings`, its types never leave that class.
+- `Domain` depends on neither Symfony nor Doctrine, `Infrastructure` depends on `Domain`. `symfony/string` is allowed only inside `Domain\Utils\Strings`, its types never leave that class. The interfaces in `Domain\Identity` may name `Uuid` and `Ulid` of `symfony/uid`, they are plain values.
 - `Domain\Money` is the only place that may use `brick/math` and `brick/money`. None of their types or exceptions leaves it.
 - `ImageDecoder` reads images and `ImageProcessor` writes them, nothing else calls Imagick. None of its types or exceptions leaves the package. Every workaround for ImageMagick has a test that fails without it.
 - Names, extensions and MIME types of image formats are in `ImageFormat`, other types in the constants of `ImageType`. Compare them exactly, only `max_pixels` applies to every type that starts with `image/`.
