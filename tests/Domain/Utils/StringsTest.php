@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pierotto\SymfonyCore\Domain\Exception\InvalidUtf8Exception;
 use Pierotto\SymfonyCore\Domain\Utils\Strings;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 
 final class StringsTest extends TestCase
 {
@@ -163,6 +164,8 @@ final class StringsTest extends TestCase
     {
         self::assertSame($ascii, Strings::ascii($text));
         self::assertSame($slug, Strings::slug($text));
+        self::assertSame($slug, Strings::slug($text, null));
+        self::assertSame($slug, Strings::slug($text, ''));
     }
 
     /**
@@ -181,6 +184,35 @@ final class StringsTest extends TestCase
         yield 'euro' => ['5 €', '5 ?', '5'];
         yield 'other script' => ['Привет', '??????', ''];
         yield 'only punctuation' => ['?!', '?!', ''];
+    }
+
+    #[DataProvider('provideLocalizedSlugs')]
+    public function testSlugWithLocale(string $text, string $locale, string $expected): void
+    {
+        self::assertSame($expected, Strings::slug($text, $locale));
+        self::assertSame($expected, (new AsciiSlugger())->slug($text, '-', $locale)->lower()->toString());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function provideLocalizedSlugs(): iterable
+    {
+        $slugs = [
+            'Müller & Söhne' => ['en' => 'muller-and-sohne', 'en_GB' => 'muller-and-sohne', 'de' => 'mueller-soehne', 'de_AT' => 'mueller-soehne', 'de-AT' => 'mueller-soehne', 'cs' => 'muller-sohne', 'it' => 'muller-sohne'],
+            '50% & me@home' => ['en' => '50-and-me-at-home', 'de' => '50-me-home', 'de_AT' => '50-me-home', 'cs' => '50-me-home', 'it' => '50-me-home'],
+            'Кафе Пушкин' => ['en' => 'kafe-pushkin', 'de' => 'kafe-pushkin', 'de_AT' => 'kafe-pushkin', 'cs' => 'kafe-pushkin', 'it' => 'kafe-pushkin', 'ru' => 'kafe-pushkin'],
+            'Příliš žluťoučký kůň' => ['cs' => 'prilis-zlutoucky-kun'],
+            'Perché no?' => ['it' => 'perche-no'],
+            '' => ['en' => ''],
+            '?!' => ['de' => ''],
+        ];
+
+        foreach ($slugs as $text => $locales) {
+            foreach ($locales as $locale => $expected) {
+                yield \sprintf('"%s" in %s', $text, $locale) => [$text, $locale, $expected];
+            }
+        }
     }
 
     /**
@@ -211,5 +243,7 @@ final class StringsTest extends TestCase
         yield 'truncate' => [static fn (string $text): string => Strings::truncate($text, 10)];
         yield 'ascii' => [Strings::ascii(...)];
         yield 'slug' => [Strings::slug(...)];
+        yield 'slug with a locale' => [static fn (string $text): string => Strings::slug($text, 'en')];
+        yield 'slug with an empty locale' => [static fn (string $text): string => Strings::slug($text, '')];
     }
 }
