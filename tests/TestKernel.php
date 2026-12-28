@@ -7,6 +7,7 @@ namespace Pierotto\SymfonyCore\Tests;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
+use Pierotto\SymfonyCore\Infrastructure\Sentry\SentryRequestData;
 use Pierotto\SymfonyCore\SymfonyCoreBundle;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\ArticleRepository;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\CategoryRepository;
@@ -52,7 +53,9 @@ class TestKernel extends Kernel
                 ],
             ]],
         ]);
+        $container->extension('symfony_core', ['sentry' => ['hidden_fields' => ['login ticket'], 'hidden_digits' => ['account number']]]);
         $container->services()->set('logger', NullLogger::class);
+        $container->services()->alias('test.sentry_request_data', SentryRequestData::class)->public();
         $container->services()->set(ArticleRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->set(CategoryRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->set(CoverRepository::class)->autowire()->autoconfigure()->public();

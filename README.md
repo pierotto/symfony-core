@@ -11,6 +11,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
 - skipping scheduled tasks missed by a long time
+- the body of a request in Sentry, without secrets
 - accepting, checking and storing uploaded files
 - processing uploaded images and making their variants
 
@@ -108,6 +109,39 @@ final class GenerateInvoicesCommand
 - Without the option nothing changes and the attribute does nothing.
 - A value that is not a positive whole number stops the boot with an `InvalidConfigurationException`, an environment variable included.
 - With the option set and the scheduler not installed or not enabled, the container build fails with an `InvalidConfigurationException`. For such an environment set it to `~`.
+
+## Request data in Sentry
+
+An error often depends on what the user sent. The SDK of Sentry can attach the body of the request, but it hides a field by any part of its name, so `residence` disappears because of `sid` and `author` because of `auth`. A body that is too long it leaves out whole. This service attaches it instead:
+
+```yaml
+# config/packages/sentry.yaml
+sentry:
+    options:
+        max_request_body_size: none # the service below adds the body
+        before_send: Pierotto\SymfonyCore\Infrastructure\Sentry\SentryRequestData
+
+# config/packages/symfony_core.yaml, only when the usual fields are not enough
+symfony_core:
+    sentry:
+        hidden_fields: [ticket, login code]
+        hidden_digits: [account number]
+```
+
+| What | In Sentry |
+|---|---|
+| a password, a token, a secret, a key, a one-time code (`otp`, `pin`) | `[hidden]`, an empty one stays empty |
+| a birth number, a personal and a card number | `######/####`, letters stay, so a wrong value can be told |
+| a text over 1000 characters, such as a photo in base64 | its start and its length |
+| a list over 100 items | the first 100 and the number of the rest |
+| an uploaded file | its name and type |
+| JSON that cannot be read | the reason and the size |
+| everything else, names, e-mails and addresses included | as it came |
+
+- Names are compared by whole words: `password` covers `newPassword` and `user[password_again]`, `pin` does not cover `shipping`. Add the names your application uses, such as a `code` that signs a user in.
+- The query string is masked by the same names. A secret in the path is not, neither is one in a message of an exception, in a header or in a breadcrumb.
+- Personal data goes to Sentry. Say so in the records of processing, and give access only to those who need it.
+- An application with a `before_send` of its own injects the service and calls `$this->sentryRequestData->addTo($event)`.
 
 ## Uploads
 

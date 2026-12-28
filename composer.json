@@ -39,6 +39,7 @@
         "nesbot/carbon": "^3.8",
         "phpunit/phpunit": "^13.0",
         "pierotto/dev-standards": "^1.7",
+        "sentry/sentry": "^4.0",
         "symfony/console": "^8.1",
         "symfony/doctrine-bridge": "^8.1",
         "symfony/framework-bundle": "^8.1",
@@ -52,6 +53,7 @@
     "suggest": {
         "ext-imagick": "To process uploaded images",
         "ext-intl": "To format money for a locale",
+        "sentry/sentry-symfony": "To see in Sentry what the user sent",
         "symfony/mailer": "To limit how long SMTP waits for a silent server",
         "symfony/mime": "To accept and store uploaded files",
         "symfony/scheduler": "To skip scheduled tasks missed by a long time"
