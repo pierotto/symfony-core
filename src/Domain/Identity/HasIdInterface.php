@@ -13,6 +13,7 @@ interface HasIdInterface
 
     /**
      * False until the entity is persisted, with an identifier made by the database until it is flushed.
+     * False again after a removed entity with such an identifier is flushed.
      */
     public function hasId(): bool;
 

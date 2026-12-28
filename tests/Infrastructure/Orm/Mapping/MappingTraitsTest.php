@@ -67,6 +67,49 @@ final class MappingTraitsTest extends KernelTestCase
         yield 'ulid' => [Voucher::class];
     }
 
+    /**
+     * @param class-string<HasIdInterface> $class
+     */
+    #[DataProvider('entities')]
+    public function testHasNoReplacementForAMissingIdentifier(string $class): void
+    {
+        $this->expectException(\Error::class);
+
+        (new $class())->getId();
+    }
+
+    public function testHasAnIntegerAfterFlushAndTheOthersAfterPersist(): void
+    {
+        $entities = [new Invoice(), new Ticket(), new Voucher()];
+        \array_walk($entities, $this->entityManager->persist(...));
+        self::assertSame([false, true, true], \array_map(static fn (HasIdInterface $entity): bool => $entity->hasId(), $entities));
+
+        $this->entityManager->flush();
+        self::assertSame([true, true, true], \array_map(static fn (HasIdInterface $entity): bool => $entity->hasId(), $entities));
+    }
+
+    public function testLosesAnIntegerWhenItIsRemoved(): void
+    {
+        $invoice = new Invoice();
+        $this->entityManager->persist($invoice);
+        $this->entityManager->flush();
+        $this->entityManager->remove($invoice);
+        self::assertTrue($invoice->hasId());
+
+        $this->entityManager->flush();
+
+        self::assertFalse($invoice->hasId());
+    }
+
+    public function testFillsInTheRequiredTime(): void
+    {
+        $ticket = new Ticket();
+        $this->entityManager->persist($ticket);
+        $this->entityManager->flush();
+
+        self::assertSame(self::CREATED, $ticket->getCreatedAt()->format('Y-m-d H:i:s'));
+    }
+
     public function testMakesTimeOrderedUuids(): void
     {
         $ticket = new Ticket();
@@ -93,7 +136,7 @@ final class MappingTraitsTest extends KernelTestCase
     }
 
     /**
-     * An application that replaces its own traits must not need a migration.
+     * A changed column means a migration in every application.
      *
      * @param class-string $class
      */
@@ -111,7 +154,7 @@ final class MappingTraitsTest extends KernelTestCase
     public static function tables(): iterable
     {
         yield 'integer' => [Invoice::class, 'CREATE TABLE Invoice (note VARCHAR(255) DEFAULT NULL, createdAt DATETIME DEFAULT NULL, id INT AUTO_INCREMENT NOT NULL, updatedAt DATETIME DEFAULT NULL, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8'];
-        yield 'uuid' => [Ticket::class, 'CREATE TABLE Ticket (createdAt DATETIME DEFAULT NULL, id BINARY(16) NOT NULL, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8'];
+        yield 'uuid' => [Ticket::class, 'CREATE TABLE Ticket (createdAt DATETIME NOT NULL, id BINARY(16) NOT NULL, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8'];
         yield 'ulid' => [Voucher::class, 'CREATE TABLE Voucher (createdAt DATETIME DEFAULT NULL, id BINARY(16) NOT NULL, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8'];
     }
 

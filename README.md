@@ -386,13 +386,14 @@ class AppClock extends \Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock im
 The interfaces are in `Pierotto\SymfonyCore\Domain\Identity`, the traits in `Pierotto\SymfonyCore\Infrastructure\Orm\Mapping`. The last two need `symfony/uid` and `symfony/doctrine-bridge`.
 
 - `hasId()` tells whether there is an identifier. `getId()` before that is an error, it never returns null.
+- Doctrine takes an integer away once a removed entity is flushed. Read it before, for example for a log.
 - An integer comes with `flush()`, a UUID and a ULID already with `persist()`.
-- `getObjectId()` is the identifier as a text, or null.
+- `getObjectId()` is the identifier as a text, or null. Without serialization groups the serializer of Symfony shows it as `objectId`.
 - `HasIdInterface` is common to all of them, for code that takes any entity.
 
 Take a UUID for a new entity whose identifier leaves the application, in a URL or an API. Symfony makes version 7, which is ordered by time like a ULID, and it is a standard that databases and other languages know. Keep the kind an existing table has: another one would change every address. Neither is a secret, both tell when the record was created.
 
-The traits have no `setId()` and an identifier made in the constructor is not for them. Write such an entity yourself and implement the interface.
+The traits have no `setId()`. An identifier set in the constructor would be replaced without a word on `persist()`, and an event created before that would carry one that does not exist. Write such an entity yourself and implement the interface.
 
 ## Timestamps
 
@@ -416,7 +417,7 @@ class Article implements ArticleInterface // extends HasIntIdInterface, CreatedA
 }
 ```
 
-Both columns are nullable, for rows older than the column. When yours must not be, or has another name, write the property and the methods into the entity instead of the trait, the interface is what counts.
+Both columns are nullable, for rows older than the column. `RequiredCreatedAtTrait` is `CreatedAtTrait` with a column that is not. When a column of yours has another name, write the property and the methods into the entity instead of the trait, the interface is what counts.
 
 The interfaces declare the getters as `?\DateTimeImmutable`. Leave the null out in your own getter when the entity always has the value.
 

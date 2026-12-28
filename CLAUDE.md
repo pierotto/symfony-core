@@ -12,7 +12,7 @@ Public Symfony bundle with a clock and a generic repository. Behaviour is descri
 - Files that are not PHP and are needed at run time belong to `resources/`, only `ImageResources` knows their paths.
 - The package uses its own `Strings` and `Numbers` for text and numbers, native functions only for bytes and for what they do not cover. Invalid UTF-8 from a client must not leave as an `InvalidUtf8Exception`.
 - Files go through `symfony/filesystem`. A native call stays only where the component would lose a guarantee, and the code says which.
-- Only what at least two applications use the same way belongs here. A single application's operation goes into its own subclass.
+- Only what at least two applications use the same way belongs here. A single application's operation goes into its own subclass. `UuidIdTrait` is an exception, it is what new entities should use.
 - A new method on an interface breaks its other implementations, so it is a minor version with a note. A changed result of an existing method is a major one.
 - Everything in `SystemClock` that depends on the current time goes through `now()`, a subclass may override it.
 - Date arithmetic is held against Carbon in the tests, including both changes of summer time.
