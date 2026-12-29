@@ -236,7 +236,7 @@ $content = file_get_contents($file->path); // while $file exists
 
 - `accept()` checks the same as in any other profile.
 - `store()` and `delete()` throw an `UploadStorageMissingException` with the name of the profile.
-- Only one of the two options, a null in either of them, or an `image` section without them fails the container build.
+- Only one of the two options, or an `image` section without them, fails the container build. A null does not count as left out, it is an invalid value.
 
 ### Path
 
