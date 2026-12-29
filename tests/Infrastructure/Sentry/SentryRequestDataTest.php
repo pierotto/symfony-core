@@ -156,7 +156,146 @@ final class SentryRequestDataTest extends TestCase
     {
         yield 'broken JSON' => ['application/ld+json', '{"password": "Secret1"', '[invalid JSON: Syntax error, 22 bytes]'];
         yield 'another type' => ['text/plain', 'password=Secret1', '[text/plain, 16 bytes]'];
-        yield 'too long' => ['application/json', '"' . \str_repeat('a', 500_000) . '"', '[JSON too long to read, 500002 bytes]'];
+        yield 'broken JSON of the largest size read as it is' => ['application/json', '"' . \str_repeat('a', 499_999), '[invalid JSON: Control character error, possibly incorrectly encoded, 500000 bytes]'];
+    }
+
+    public function testReadsTheFieldsNextToALongText(): void
+    {
+        $photo = \str_repeat('QUJD', 150_000);
+        $data = [
+            'name' => 'Jan "Honza" \\',
+            'photo' => $photo,
+            'files' => [['content' => $photo . '"\\'], $photo . '\\"'],
+            'password' => 'Secret1' . $photo,
+            'loginToken' => [$photo],
+            'lat' => 50.1,
+        ];
+
+        self::assertSame([
+            'name' => 'Jan "Honza" \\',
+            'photo' => '[text, 600000 bytes]',
+            'files' => [['content' => '[text, 600004 bytes]'], '[text, 600004 bytes]'],
+            'password' => '[hidden]',
+            'loginToken' => '[hidden]',
+            'lat' => 50.1,
+        ], $this->send($this->json($data))['data'] ?? null);
+    }
+
+    public function testShowsTheStartOfALongTextInABodyThatIsNotTooLong(): void
+    {
+        self::assertSame(\str_repeat('a', 1000) . '... [499998 characters]', $this->sendJson('"' . \str_repeat('a', 499_998) . '"'));
+        self::assertSame('[text, 499999 bytes]', $this->sendJson('"' . \str_repeat('a', 499_999) . '"'));
+    }
+
+    #[DataProvider('escapes')]
+    public function testReadsEveryEscapeInALongText(string $escape): void
+    {
+        self::assertSame(['photo' => \sprintf('[text, %d bytes]', 600_000 + \strlen($escape))], $this->sendJson('{"photo":"' . \str_repeat('a', 600_000) . $escape . '"}'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function escapes(): iterable
+    {
+        foreach (['\"', '\\\\', '\/', '\b', '\f', '\n', '\r', '\t', '\u00e1', '\uD7FF', '\uE000', '\ud83d\ude00', '\uD83D\uDE00'] as $escape) {
+            yield $escape => [$escape];
+        }
+    }
+
+    public function testLimitsWhatIsLeftWithoutTheLongTexts(): void
+    {
+        $long = '"' . \str_repeat('a', 600_000) . '"';
+        $rest = \str_repeat(' ', 500_000 - \strlen('["[text, 600000 bytes]"]'));
+
+        self::assertSame(['[text, 600000 bytes]'], $this->sendJson('[' . $long . $rest . ']'));
+        self::assertSame('[JSON too long to read, 1099981 bytes]', $this->sendJson('[' . $long . $rest . ' ]'));
+    }
+
+    public function testHidesALongSecretUnderAnEscapedName(): void
+    {
+        self::assertSame(['password' => '[hidden]'], $this->sendJson('{"p\u0061ssword" : "' . \str_repeat('a', 600_000) . '"}'));
+    }
+
+    public function testKeepsWhatTheMaskerShowsWholeNextToALongText(): void
+    {
+        $longest = \str_repeat('\ud83d\ude00', 1000);
+
+        self::assertSame(
+            ['photo' => '[text, 600000 bytes]', 'note' => \str_repeat("\u{1F600}", 1000), 'longer' => '[text, 12001 bytes]'],
+            $this->sendJson('{"photo":"' . \str_repeat('a', 600_000) . '","note":"' . $longest . '","longer":"' . $longest . 'a"}'),
+        );
+    }
+
+    /**
+     * Otherwise two long names would become one, and a value under a secret name would be readable.
+     */
+    public function testJudgesALongNameNextToALongTextAsUsual(): void
+    {
+        $name = \str_repeat('a ', 7000);
+
+        self::assertSame(
+            ['photo' => '[text, 600000 bytes]', '[name of 14008 bytes]' => '[hidden]', '[name of 14000 bytes]' => 'b'],
+            $this->sendJson('{"photo":"' . \str_repeat('a', 600_000) . "\",\"{$name}password\" \n: \"Secret1\",\"{$name}\":\"b\"}"),
+        );
+    }
+
+    #[DataProvider('longAndUnreadable')]
+    public function testDescribesALongBodyItCannotRead(string $content, string $expected): void
+    {
+        self::assertSame(\sprintf($expected, \strlen($content)), $this->sendJson($content));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function longAndUnreadable(): iterable
+    {
+        $text = 'Secret1' . \str_repeat('a', 600_000);
+        $tooLong = '[JSON too long to read, %d bytes]';
+        yield 'small texts' => ['[' . \str_repeat('"a",', 200_000) . '"a"]', $tooLong];
+        yield 'numbers' => ['[' . \str_repeat('1,', 300_000) . '1]', $tooLong];
+        yield 'numbers after a long text' => ['["' . $text . '",' . \str_repeat('1,', 300_000) . '1]', $tooLong];
+        yield 'long name' => ['{"' . $text . '":1}', $tooLong];
+        yield 'text that is not closed' => ['{"photo":"' . $text, $tooLong];
+        yield 'text that ends with a backslash' => ['{"photo":"' . $text . '\\', $tooLong];
+        yield 'text closed by an escaped quote only' => ['{"photo":"' . $text . '\"}', $tooLong];
+        yield 'unknown escape' => ['{"photo":"' . $text . '\x"}', $tooLong];
+        yield 'escape in capitals' => ['{"photo":"' . $text . '\N"}', $tooLong];
+        yield 'short unicode escape' => ['{"photo":"' . $text . '\u12"}', $tooLong];
+        yield 'half of a surrogate pair' => ['{"photo":"' . $text . '\ud83d"}', $tooLong];
+        yield 'other half of a surrogate pair' => ['{"photo":"' . $text . '\ude00"}', $tooLong];
+        yield 'new line in a text' => ['{"photo":"' . $text . "\n\"}", $tooLong];
+        yield 'zero byte in a text' => ['{"photo":"' . $text . "\0\"}", $tooLong];
+        yield 'invalid UTF-8 in a text' => ['{"photo":"' . $text . "\xFF\"}", $tooLong];
+        yield 'object that is not closed' => ['{"photo":"' . $text . '"', '[invalid JSON: Syntax error, %d bytes]'];
+        yield 'two texts in a row' => ['["' . $text . '""' . $text . '"]', '[invalid JSON: Syntax error, %d bytes]'];
+    }
+
+    /**
+     * Running out of memory cannot be caught, the event would be lost.
+     */
+    #[DataProvider('huge')]
+    public function testDoesNotCopyAHugeText(string $start, string $repeated, string $end, mixed $expected): void
+    {
+        $content = \str_pad($start, 40_000_000, $repeated) . $end;
+        $request = Request::create('/', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: $content);
+        \memory_reset_peak_usage();
+        $before = \memory_get_usage();
+
+        self::assertSame($expected, $this->send($request)['data'] ?? null);
+        self::assertLessThan(1_000_000, \memory_get_peak_usage() - $before);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, mixed}>
+     */
+    public static function huge(): iterable
+    {
+        yield 'photo' => ['{"lat":50.1,"photo":"', 'QUJD', '"}', ['lat' => 50.1, 'photo' => '[text, 39999979 bytes]']];
+        yield 'escaped text' => ['{"lat":50.1,"text":"', '\"', '"}', ['lat' => 50.1, 'text' => '[text, 39999980 bytes]']];
+        yield 'small values' => ['["a"', ',"a"', ']', '[JSON too long to read, 40000001 bytes]'];
+        yield 'text that is not closed' => ['["', 'a', '', '[JSON too long to read, 40000000 bytes]'];
     }
 
     public function testKeepsInvalidUtf8FromFailing(): void
@@ -481,6 +620,11 @@ final class SentryRequestDataTest extends TestCase
     private function json(array $data): Request
     {
         return Request::create('/', 'POST', server: ['CONTENT_TYPE' => 'application/ld+json; charset=utf-8'], content: \json_encode($data, \JSON_THROW_ON_ERROR));
+    }
+
+    private function sendJson(string $content): mixed
+    {
+        return $this->send(Request::create('/', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: $content))['data'] ?? null;
     }
 
     /**
