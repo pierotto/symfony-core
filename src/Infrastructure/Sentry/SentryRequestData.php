@@ -21,6 +21,21 @@ final readonly class SentryRequestData
     private const int MAX_BYTES = 500_000;
 
     /**
+     * The masker shows a text of 1000 characters whole and JSON may write a character as `\ud83d\ude00`.
+     */
+    private const int MAX_TEXT_BYTES = 12_000;
+
+    /**
+     * What ends a text in JSON, starts an escape or must not be in a text at all.
+     */
+    private const string TEXT_STOPS = "\"\\\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F";
+
+    /**
+     * Half of a surrogate pair is an error.
+     */
+    private const string UNICODE_ESCAPE = '~\G\\\\u(?:d[89ab][\da-f]{2}\\\\ud[c-f][\da-f]{2}|(?!d[89a-f])[\da-f]{4})~i';
+
+    /**
      * The start of a decoded body, a sign of UTF-8 may be there first.
      */
     private const string JSON = '~^(?:\xEF\xBB\xBF)?[\s+]*+[\[{"]~';
@@ -116,7 +131,10 @@ final readonly class SentryRequestData
         }
 
         if ($size > self::MAX_BYTES) {
-            return \sprintf('[JSON too long to read, %d bytes]', $size);
+            $content = $this->describeLongTexts($content);
+            if (null === $content) {
+                return \sprintf('[JSON too long to read, %d bytes]', $size);
+            }
         }
 
         try {
@@ -124,6 +142,67 @@ final readonly class SentryRequestData
         } catch (\JsonException $exception) {
             // Not the text itself, there is no telling what in it is a secret.
             return \sprintf('[invalid JSON: %s, %d bytes]', $exception->getMessage(), $size);
+        }
+    }
+
+    /**
+     * Never copies a long text, not even to measure it: a photo would take its size in memory once more.
+     *
+     * @return string|null null when the rest is still too long, or a mistake inside a text would be lost
+     */
+    private function describeLongTexts(string $json): ?string
+    {
+        if (!\mb_check_encoding($json, 'UTF-8')) {
+            return null;
+        }
+
+        $short = '';
+        $copied = 0;
+        $position = 0;
+        while (false !== $start = \strpos($json, '"', $position)) {
+            if (\strlen($short) + $start - $copied > self::MAX_BYTES) {
+                return null;
+            }
+
+            $end = $this->findEndOfText($json, $start + 1);
+            if (null === $end) {
+                return null;
+            }
+
+            $position = $end + 1;
+            $length = $end - $start - 1;
+            // A name stays, it tells whether the value is a secret.
+            if ($length > self::MAX_TEXT_BYTES && ':' !== ($json[$position + \strspn($json, " \t\r\n", $position)] ?? '')) {
+                $short .= \substr($json, $copied, $start - $copied) . \sprintf('"[text, %d bytes]"', $length);
+                $copied = $position;
+            }
+        }
+
+        return \strlen($short) + \strlen($json) - $copied > self::MAX_BYTES ? null : $short . \substr($json, $copied);
+    }
+
+    /**
+     * @return int|null null for a text that is not closed or that JSON does not allow
+     */
+    private function findEndOfText(string $json, int $position): ?int
+    {
+        while (true) {
+            $position += \strcspn($json, self::TEXT_STOPS, $position);
+            if ('"' === ($json[$position] ?? '')) {
+                return $position;
+            }
+
+            if ('\\' !== ($json[$position] ?? '')) {
+                return null;
+            }
+
+            if (1 === \strspn($json, '"\\/bfnrt', $position + 1, 1)) {
+                $position += 2;
+            } elseif (1 === \preg_match(self::UNICODE_ESCAPE, $json, $matches, offset: $position)) {
+                $position += \strlen($matches[0]);
+            } else {
+                return null;
+            }
         }
     }
 

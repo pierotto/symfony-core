@@ -135,10 +135,11 @@ symfony_core:
 | a birth number, a personal and a card number | `######/####`, letters stay, so a wrong value can be told |
 | a user, a password and secret parameters in a value that is a URL | `https://[hidden]@host/a?token=[hidden]&page=2` |
 | a text over 1000 characters, such as a photo in base64 | its start and its length |
+| a text over 12 kB in JSON over 500 kB | only its size, `[text, 600000 bytes]` |
 | a list over 100 items | the first 100 and the number of the rest |
 | data over 100 kB in total | shortened more, Sentry would refuse the whole event |
 | an uploaded file | its name and type |
-| JSON that is broken or over 500 kB, JSON sent as a form, another type of body | the reason and the size |
+| JSON that is broken or over 500 kB even without its long texts, JSON sent as a form, another type of body | the reason and the size |
 | a name of a field over 100 characters | its size |
 | everything else, names, e-mails and addresses included | as it came |
 
