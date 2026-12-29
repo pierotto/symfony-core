@@ -7,6 +7,7 @@ namespace Pierotto\SymfonyCore\Tests\Infrastructure\Upload;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pierotto\SymfonyCore\Domain\Exception\FileTooLargeException;
+use Pierotto\SymfonyCore\Domain\Exception\UploadStorageMissingException;
 use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadProfile;
 use Pierotto\SymfonyCore\Infrastructure\Upload\UploadsExtension;
@@ -176,6 +177,51 @@ final class UploadsConfigurationTest extends TestCase
         yield ['path'];
     }
 
+    public function testAProfileWithoutStorageOnlyAcceptsFiles(): void
+    {
+        $_ENV[self::SIZE_ENV] = '7';
+        $profile = ['max_size' => '%env(' . self::SIZE_ENV . ')%', 'mime_types' => ['text/plain']];
+        $upload = $this->consumer(['avatar' => $profile, 'product-photo' => self::PROFILE])->avatarUpload;
+
+        $file = $upload->accept(UploadSource::base64(\base64_encode('content')));
+        self::assertStringEqualsFile($file->path, 'content');
+        $this->assertTooLarge(7, static fn () => $upload->accept(UploadSource::base64(\base64_encode('contents'))));
+
+        $this->expectException(UploadStorageMissingException::class);
+        $this->expectExceptionMessage('"avatar"');
+        $upload->store($file);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('incompleteStorages')]
+    public function testRefusesAnIncompleteStorage(string $message, array $options): void
+    {
+        foreach (['1M', '%env(' . self::SIZE_ENV . ')%'] as $maxSize) {
+            try {
+                self::register(['max_size' => $maxSize, 'mime_types' => ['image/jpeg'], 'max_pixels' => 1000, ...$options]);
+                self::fail(\sprintf('The configuration with the size %s was accepted.', $maxSize));
+            } catch (InvalidConfigurationException $exception) {
+                self::assertStringContainsString($message, $exception->getMessage());
+            }
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>}>
+     */
+    public static function incompleteStorages(): iterable
+    {
+        $pair = 'uploads.avatar" needs both "directory" and "path"';
+        yield 'only a directory' => [$pair, ['directory' => '/tmp/uploads']];
+        yield 'only a directory from the environment' => [$pair, ['directory' => '%env(' . self::DIRECTORY_ENV . ')%']];
+        yield 'only a path' => [$pair, ['path' => '{hash}']];
+        yield 'only a null directory' => [$pair, ['directory' => null]];
+        yield 'both null' => ['uploads.avatar.path" is not', ['directory' => null, 'path' => null]];
+        yield 'an image' => ['uploads.avatar.image" needs "directory" and "path"', ['image' => []]];
+    }
+
     #[DataProvider('invalidNames')]
     public function testRefusesAnInvalidName(string $name): void
     {
@@ -223,11 +269,7 @@ final class UploadsConfigurationTest extends TestCase
         $this->expectException(InvalidConfigurationException::class);
         $this->expectExceptionMessage($message);
 
-        // Building a whole kernel for each of them would take a minute.
-        $profiles = [['avatar' => [...self::IMAGE_PROFILE, 'image' => $image, ...$options]]];
-        /** @var array<string, ProfileConfig> $config */
-        $config = new Processor()->process(UploadsExtension::node()->getNode(true), $profiles);
-        UploadsExtension::register($config, new ContainerBuilder());
+        self::register([...self::IMAGE_PROFILE, 'image' => $image, ...$options]);
     }
 
     /**
@@ -283,6 +325,18 @@ final class UploadsConfigurationTest extends TestCase
     {
         self::assertStringContainsString('composer require symfony/mime', $this->bootWithoutMime('configured'));
         self::assertSame('booted', $this->bootWithoutMime());
+    }
+
+    /**
+     * Building a whole kernel for each invalid configuration would take a minute.
+     *
+     * @param array<string, mixed> $profile
+     */
+    private static function register(array $profile): void
+    {
+        /** @var array<string, ProfileConfig> $config */
+        $config = new Processor()->process(UploadsExtension::node()->getNode(true), [['avatar' => $profile]]);
+        UploadsExtension::register($config, new ContainerBuilder());
     }
 
     private function bootWithoutMime(string ...$arguments): string

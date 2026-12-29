@@ -54,14 +54,12 @@ final readonly class UploadsExtension
                         ->defaultNull()
                     ->end()
                     ->scalarNode('directory')
-                        ->info('Absolute path of the directory with the stored files.')
+                        ->info('Absolute path of the directory with the stored files. Without it and "path" the profile only accepts files.')
                         ->example('%kernel.project_dir%/public/media')
-                        ->isRequired()
                     ->end()
                     ->scalarNode('path')
                         ->info('Path in the directory without an extension. Placeholders: {hash}, {hash:12}, {shard}, {slug} and any others the application passes.')
                         ->example('avatar/{shard}/{hash}')
-                        ->isRequired()
                     ->end()
                     ->append(self::imageNode())
                 ->end()
@@ -189,11 +187,19 @@ final readonly class UploadsExtension
             }
         }
 
-        if (!\is_string($config['path']) || !PathTemplate::isValid($config['path'])) {
+        if (\array_key_exists('directory', $config) !== \array_key_exists('path', $config)) {
+            throw new InvalidConfigurationException(\sprintf('"symfony_core.uploads.%s" needs both "directory" and "path", or neither of them when it only accepts files.', $name));
+        }
+
+        if (\array_key_exists('path', $config) && (!\is_string($config['path']) || !PathTemplate::isValid($config['path']))) {
             throw UploadProfile::invalid($name, 'path', $config['path'], 'a relative path without an extension, such as "avatar/{shard}/{hash}"');
         }
 
         if (isset($config['image'])) {
+            if (!isset($config['path'])) {
+                throw new InvalidConfigurationException(\sprintf('"symfony_core.uploads.%s.image" needs "directory" and "path", images are processed when they are stored.', $name));
+            }
+
             if (null === $config['max_pixels']) {
                 throw new InvalidConfigurationException(\sprintf('"symfony_core.uploads.%s.image" needs "max_pixels", a small file may take gigabytes of memory when it is decoded.', $name));
             }

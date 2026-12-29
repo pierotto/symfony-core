@@ -10,6 +10,7 @@ use Pierotto\SymfonyCore\Domain\Exception\InvalidUploadPathException;
 use Pierotto\SymfonyCore\Domain\Exception\StoredFileNotFoundException;
 use Pierotto\SymfonyCore\Domain\Exception\UnreadableImageException;
 use Pierotto\SymfonyCore\Domain\Exception\UploadException;
+use Pierotto\SymfonyCore\Domain\Exception\UploadStorageMissingException;
 use Pierotto\SymfonyCore\Domain\Upload\ImageFormat;
 use Pierotto\SymfonyCore\Domain\Upload\ImageVariant;
 use Pierotto\SymfonyCore\Domain\Upload\ImageVariantsInterface;
@@ -27,6 +28,10 @@ final readonly class LocalImageVariants implements ImageVariantsInterface
     public function __construct(private UploadProfile $uploadProfile)
     {
         $this->imageProfile = $uploadProfile->image ?? throw new \LogicException('The profile has no "image" section.');
+        if (null === $uploadProfile->path || null === $uploadProfile->directory) {
+            throw new UploadStorageMissingException($uploadProfile->name);
+        }
+
         $this->imageProcessor = new ImageProcessor($this->imageProfile->quality);
         $this->variantPaths = new VariantPaths(new PathTemplate($uploadProfile->path), $this->imageProfile);
         $this->localDirectory = new LocalDirectory($uploadProfile->directory);

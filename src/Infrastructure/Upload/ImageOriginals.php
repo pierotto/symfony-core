@@ -20,13 +20,15 @@ final readonly class ImageOriginals
 {
     private ImageProcessor $imageProcessor;
     private VariantPaths $variantPaths;
-    private LocalDirectory $localDirectory;
 
-    public function __construct(private UploadProfile $uploadProfile, private ImageProfile $imageProfile)
-    {
+    public function __construct(
+        private UploadProfile $uploadProfile,
+        private ImageProfile $imageProfile,
+        PathTemplate $pathTemplate,
+        private LocalDirectory $localDirectory,
+    ) {
         $this->imageProcessor = new ImageProcessor($imageProfile->quality);
-        $this->variantPaths = new VariantPaths(new PathTemplate($uploadProfile->path), $imageProfile);
-        $this->localDirectory = new LocalDirectory($uploadProfile->directory);
+        $this->variantPaths = new VariantPaths($pathTemplate, $imageProfile);
     }
 
     /**

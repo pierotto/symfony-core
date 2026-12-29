@@ -11,6 +11,7 @@ use Pierotto\SymfonyCore\Domain\Exception\FileTooLargeException;
 use Pierotto\SymfonyCore\Domain\Exception\TooManyPixelsException;
 use Pierotto\SymfonyCore\Domain\Exception\UnreadableImageException;
 use Pierotto\SymfonyCore\Domain\Exception\UnsupportedFileTypeException;
+use Pierotto\SymfonyCore\Domain\Exception\UploadStorageMissingException;
 use Pierotto\SymfonyCore\Domain\Upload\AcceptedFile;
 use Pierotto\SymfonyCore\Domain\Upload\StoredFile;
 use Pierotto\SymfonyCore\Domain\Upload\UploadInterface;
@@ -26,17 +27,19 @@ final readonly class LocalUpload implements UploadInterface
 
     private Filesystem $filesystem;
     private MimeTypes $mimeTypes;
-    private PathTemplate $pathTemplate;
-    private LocalDirectory $localDirectory;
+    private ?PathTemplate $pathTemplate;
+    private ?LocalDirectory $localDirectory;
     private ?ImageOriginals $imageOriginals;
 
     public function __construct(private UploadProfile $uploadProfile)
     {
         $this->filesystem = new Filesystem();
         $this->mimeTypes = new MimeTypes();
-        $this->pathTemplate = new PathTemplate($uploadProfile->path);
-        $this->localDirectory = new LocalDirectory($uploadProfile->directory);
-        $this->imageOriginals = null === $uploadProfile->image ? null : new ImageOriginals($uploadProfile, $uploadProfile->image);
+        $this->pathTemplate = null === $uploadProfile->path ? null : new PathTemplate($uploadProfile->path);
+        $this->localDirectory = null === $uploadProfile->directory ? null : new LocalDirectory($uploadProfile->directory);
+        $this->imageOriginals = null === $uploadProfile->image || null === $this->pathTemplate || null === $this->localDirectory
+            ? null
+            : new ImageOriginals($uploadProfile, $uploadProfile->image, $this->pathTemplate, $this->localDirectory);
     }
 
     public function accept(UploadSource $source): AcceptedFile
@@ -57,6 +60,10 @@ final readonly class LocalUpload implements UploadInterface
 
     public function store(AcceptedFile $file, array $values = []): StoredFile
     {
+        if (null === $this->pathTemplate || null === $this->localDirectory) {
+            throw new UploadStorageMissingException($this->uploadProfile->name);
+        }
+
         $file = $this->imageOriginals?->process($file) ?? $file;
 
         for ($attempt = 1;; ++$attempt) {
@@ -79,6 +86,10 @@ final readonly class LocalUpload implements UploadInterface
 
     public function delete(string $path): void
     {
+        if (null === $this->localDirectory) {
+            throw new UploadStorageMissingException($this->uploadProfile->name);
+        }
+
         $this->localDirectory->delete($path);
         $this->imageOriginals?->deleteVariants($path);
     }

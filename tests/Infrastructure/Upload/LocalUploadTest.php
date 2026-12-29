@@ -16,6 +16,7 @@ use Pierotto\SymfonyCore\Domain\Exception\InvalidUploadPathException;
 use Pierotto\SymfonyCore\Domain\Exception\TooManyPixelsException;
 use Pierotto\SymfonyCore\Domain\Exception\UnreadableImageException;
 use Pierotto\SymfonyCore\Domain\Exception\UnsupportedFileTypeException;
+use Pierotto\SymfonyCore\Domain\Exception\UploadStorageMissingException;
 use Pierotto\SymfonyCore\Domain\Upload\AcceptedFile;
 use Pierotto\SymfonyCore\Domain\Upload\UploadSource;
 use Pierotto\SymfonyCore\Infrastructure\Upload\Base64Decoder;
@@ -671,6 +672,33 @@ final class LocalUploadTest extends TestCase
 
         $upload->delete('a.txt');
         self::assertFileDoesNotExist($this->workspace . '/releases/media/files/a.txt');
+    }
+
+    /**
+     * @param \Closure(LocalUpload, AcceptedFile): mixed $call
+     */
+    #[DataProvider('storageCalls')]
+    public function testAProfileWithoutStorageRefusesToStoreAndDelete(\Closure $call): void
+    {
+        $upload = new LocalUpload(UploadProfile::fromConfig('contract', ['max_size' => '5M', 'mime_types' => self::TYPES, 'max_pixels' => null]));
+        $file = $upload->accept(UploadSource::base64(\base64_encode('content')));
+
+        try {
+            $call($upload, $file);
+            self::fail('The call was not refused.');
+        } catch (\LogicException $exception) {
+            self::assertInstanceOf(UploadStorageMissingException::class, $exception);
+            self::assertSame('The upload profile "contract" only accepts files. Set "directory" and "path" in "symfony_core.uploads.contract" to store them.', $exception->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(LocalUpload, AcceptedFile): mixed}>
+     */
+    public static function storageCalls(): iterable
+    {
+        yield 'store' => [static fn (LocalUpload $upload, AcceptedFile $file) => $upload->store($file)];
+        yield 'delete' => [static fn (LocalUpload $upload) => $upload->delete('a.txt')];
     }
 
     private static function fixture(string $name): string
