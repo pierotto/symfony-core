@@ -187,6 +187,31 @@ final class SentryRequestDataTest extends TestCase
         self::assertSame('[text, 499999 bytes]', $this->sendJson('"' . \str_repeat('a', 499_999) . '"'));
     }
 
+    #[DataProvider('escapes')]
+    public function testReadsEveryEscapeInALongText(string $escape): void
+    {
+        self::assertSame(['photo' => \sprintf('[text, %d bytes]', 600_000 + \strlen($escape))], $this->sendJson('{"photo":"' . \str_repeat('a', 600_000) . $escape . '"}'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function escapes(): iterable
+    {
+        foreach (['\"', '\\\\', '\/', '\b', '\f', '\n', '\r', '\t', '\u00e1', '\uD7FF', '\uE000', '\ud83d\ude00', '\uD83D\uDE00'] as $escape) {
+            yield $escape => [$escape];
+        }
+    }
+
+    public function testLimitsWhatIsLeftWithoutTheLongTexts(): void
+    {
+        $long = '"' . \str_repeat('a', 600_000) . '"';
+        $rest = \str_repeat(' ', 500_000 - \strlen('["[text, 600000 bytes]"]'));
+
+        self::assertSame(['[text, 600000 bytes]'], $this->sendJson('[' . $long . $rest . ']'));
+        self::assertSame('[JSON too long to read, 1099981 bytes]', $this->sendJson('[' . $long . $rest . ' ]'));
+    }
+
     public function testHidesALongSecretUnderAnEscapedName(): void
     {
         self::assertSame(['password' => '[hidden]'], $this->sendJson('{"p\u0061ssword" : "' . \str_repeat('a', 600_000) . '"}'));
