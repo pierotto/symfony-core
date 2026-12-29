@@ -31,9 +31,10 @@ final readonly class SentryRequestData
     private const string TEXT_STOPS = "\"\\\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F";
 
     /**
-     * Half of a surrogate pair is an error.
+     * More at once for speed, not all of them because PCRE limits how much it repeats. Half of a surrogate pair
+     * is an error.
      */
-    private const string UNICODE_ESCAPE = '~\G\\\\u(?:d[89ab][\da-f]{2}\\\\ud[c-f][\da-f]{2}|(?!d[89a-f])[\da-f]{4})~i';
+    private const string ESCAPES = '~\G(?:\\\\(?:["\\\\/bfnrt]|u(?:[dD][89abAB][\da-fA-F]{2}\\\\u[dD][c-fC-F][\da-fA-F]{2}|(?![dD][89a-fA-F])[\da-fA-F]{4}))){1,100}+~';
 
     /**
      * The start of a decoded body, a sign of UTF-8 may be there first.
@@ -192,17 +193,11 @@ final readonly class SentryRequestData
                 return $position;
             }
 
-            if ('\\' !== ($json[$position] ?? '')) {
+            if (1 !== \preg_match(self::ESCAPES, $json, $matches, offset: $position)) {
                 return null;
             }
 
-            if (1 === \strspn($json, '"\\/bfnrt', $position + 1, 1)) {
-                $position += 2;
-            } elseif (1 === \preg_match(self::UNICODE_ESCAPE, $json, $matches, offset: $position)) {
-                $position += \strlen($matches[0]);
-            } else {
-                return null;
-            }
+            $position += \strlen($matches[0]);
         }
     }
 

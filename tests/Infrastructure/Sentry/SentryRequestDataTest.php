@@ -236,6 +236,7 @@ final class SentryRequestDataTest extends TestCase
         yield 'text that ends with a backslash' => ['{"photo":"' . $text . '\\', $tooLong];
         yield 'text closed by an escaped quote only' => ['{"photo":"' . $text . '\"}', $tooLong];
         yield 'unknown escape' => ['{"photo":"' . $text . '\x"}', $tooLong];
+        yield 'escape in capitals' => ['{"photo":"' . $text . '\N"}', $tooLong];
         yield 'short unicode escape' => ['{"photo":"' . $text . '\u12"}', $tooLong];
         yield 'half of a surrogate pair' => ['{"photo":"' . $text . '\ud83d"}', $tooLong];
         yield 'other half of a surrogate pair' => ['{"photo":"' . $text . '\ude00"}', $tooLong];
