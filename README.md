@@ -190,8 +190,8 @@ $this->avatarUpload->delete($stored->path);
 | `max_size` | bytes, or a number with `K`, `M` or `G` | yes |
 | `mime_types` | exact types, no wildcards | no |
 | `max_pixels` | width times height, images only, null does not check it | yes |
-| `directory` | absolute path | yes |
-| `path` | [template](#path) without an extension | no |
+| `directory` | absolute path, set together with `path` | yes |
+| `path` | [template](#path) without an extension, set together with `directory` | no |
 
 - `5M` is 5 × 1024 × 1024 bytes, as in `upload_max_filesize` of `php.ini`. In the `File` constraint of Symfony the same text means 5,000,000.
 - An invalid option fails the container build with an `InvalidConfigurationException`, one from an environment variable stops the boot.
@@ -216,6 +216,27 @@ $this->avatarUpload->delete($stored->path);
 - An SVG may contain scripts. Do not allow it for files from strangers that are served from your domain.
 
 `max_pixels` reads the dimensions from the header, the image is not decoded. HEIC and AVIF have their own reader, because `getimagesize()` fails for photos composed of more than 16 tiles. For them the largest image in the file counts. An image without readable dimensions is refused, for example an SVG without a size in pixels. Frames of an animation are not counted.
+
+#### Without storing
+
+Leave out both `directory` and `path` when the application only checks the file and keeps its content elsewhere, for example encrypted in a database:
+
+```yaml
+symfony_core:
+    uploads:
+        contract:
+            max_size: 10M
+            mime_types: [application/pdf]
+```
+
+```php
+$file = $this->contractUpload->accept(UploadSource::base64($content, 'Contract.pdf'));
+$content = file_get_contents($file->path); // while $file exists
+```
+
+- `accept()` checks the same as in any other profile.
+- `store()` and `delete()` throw an `UploadStorageMissingException` with the name of the profile.
+- Only one of the two options, a null in either of them, or an `image` section without them fails the container build.
 
 ### Path
 
@@ -358,6 +379,8 @@ The others:
 | `ImageProcessingException` | the server cannot process the image |
 | `ImageVariantsException` | some variants failed, `$failures` has an exception for each path |
 | `StoredFileNotFoundException` | `make()` did not find the original |
+
+`UploadStorageMissingException` is a `\LogicException` and does not extend `UploadException`: the application called `store()` or `delete()` on a profile [without storing](#without-storing).
 
 ## Clock
 

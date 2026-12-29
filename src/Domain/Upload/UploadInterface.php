@@ -8,6 +8,7 @@ use Pierotto\SymfonyCore\Domain\Exception\FileAlreadyExistsException;
 use Pierotto\SymfonyCore\Domain\Exception\FileStorageException;
 use Pierotto\SymfonyCore\Domain\Exception\InvalidUploadPathException;
 use Pierotto\SymfonyCore\Domain\Exception\RejectedFileException;
+use Pierotto\SymfonyCore\Domain\Exception\UploadStorageMissingException;
 
 interface UploadInterface
 {
@@ -24,6 +25,7 @@ interface UploadInterface
      * @throws RejectedFileException when an image that is processed cannot be decoded
      * @throws InvalidUploadPathException
      * @throws FileStorageException
+     * @throws UploadStorageMissingException when the profile only accepts files
      */
     public function store(AcceptedFile $file, array $values = []): StoredFile;
 
@@ -34,6 +36,7 @@ interface UploadInterface
      *
      * @throws InvalidUploadPathException
      * @throws FileStorageException
+     * @throws UploadStorageMissingException when the profile only accepts files
      */
     public function delete(string $path): void;
 }

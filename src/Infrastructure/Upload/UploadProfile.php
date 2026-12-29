@@ -14,7 +14,7 @@ use Symfony\Component\Filesystem\Path;
  *
  * @phpstan-import-type ImageConfig from ImageProfile
  *
- * @phpstan-type ProfileConfig array{max_size: scalar|null, mime_types: list<scalar|null>, max_pixels: scalar|null, directory: scalar|null, path: scalar|null, image?: ImageConfig}
+ * @phpstan-type ProfileConfig array{max_size: scalar|null, mime_types: list<scalar|null>, max_pixels: scalar|null, directory?: scalar|null, path?: scalar|null, image?: ImageConfig}
  */
 final readonly class UploadProfile
 {
@@ -24,11 +24,12 @@ final readonly class UploadProfile
      * @param list<string> $mimeTypes
      */
     private function __construct(
+        public string $name,
         public int $maxBytes,
         public array $mimeTypes,
         public ?int $maxPixels,
-        public string $directory,
-        public string $path,
+        public ?string $directory,
+        public ?string $path,
         public ?ImageProfile $image,
     ) {
     }
@@ -39,11 +40,12 @@ final readonly class UploadProfile
     public static function fromConfig(string $name, array $config): self
     {
         return new self(
+            $name,
             self::bytes($config['max_size']) ?? throw self::invalid($name, 'max_size', $config['max_size'], 'a positive number of bytes or a size such as "5M"'),
             \array_map(static fn (mixed $type): string => Strings::lower((string) $type), $config['mime_types']),
             null === $config['max_pixels'] ? null : self::positiveInt($config['max_pixels']) ?? throw self::invalid($name, 'max_pixels', $config['max_pixels'], 'a positive whole number'),
-            self::directory($config['directory']) ?? throw self::invalid($name, 'directory', $config['directory'], 'an absolute path'),
-            (string) $config['path'],
+            !\array_key_exists('directory', $config) ? null : self::directory($config['directory']) ?? throw self::invalid($name, 'directory', $config['directory'], 'an absolute path'),
+            \array_key_exists('path', $config) ? (string) $config['path'] : null,
             isset($config['image']) ? ImageProfile::fromConfig($name, $config['image']) : null,
         );
     }
