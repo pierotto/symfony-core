@@ -13,7 +13,7 @@ interface AfterCommitInterface
      * A failure of the work is only logged: the change is already saved and the caller must not take it
      * for a failed one.
      *
-     * @param AfterCommitTaskInterface|\Closure(): void $task
+     * @param AfterCommitTaskInterface|\Closure(): mixed $task
      * @param string|null $connection name of the connection whose transaction to wait for, null is the
      *                                one `TransactionInterface` uses
      */
