@@ -119,6 +119,55 @@ final class DoctrineBatchTest extends KernelTestCase
         self::assertSame(['First', 'Second renamed', 'Third renamed'], $this->storedTitles());
     }
 
+    public function testAFailedFlushTheWorkCaughtDoesNotStopTheOthers(): void
+    {
+        $result = $this->batch->run($this->ids, function (Ulid $id): int {
+            $this->rename($id);
+            if ($id === $this->ids[0]) {
+                $this->entityManager->detach($this->find($id));
+                $this->entityManager->persist(new Article($id, 'Duplicate'));
+            }
+
+            try {
+                $this->entityManager->flush();
+            } catch (UniqueConstraintViolationException) {
+                return 0;
+            }
+
+            return 1;
+        }, self::FAILURE);
+
+        self::assertSame([2, 0], [$result->done, $result->failed]);
+        self::assertSame(['First', 'Second renamed', 'Third renamed'], $this->storedTitles());
+    }
+
+    public function testATransactionTheWorkForgotToCommitIsAFailure(): void
+    {
+        $result = $this->batch->run($this->ids, function (Ulid $id): void {
+            if ($id === $this->ids[0]) {
+                $this->entityManager->getConnection()->beginTransaction();
+            }
+            $this->rename($id);
+            $this->entityManager->flush();
+        }, self::FAILURE);
+
+        self::assertSame([2, 1], [$result->done, $result->failed]);
+        self::assertSame(['error'], $this->logger->exceptionLevels);
+        self::assertFalse($this->entityManager->getConnection()->isTransactionActive());
+        self::assertSame(['First', 'Second renamed', 'Third renamed'], $this->storedTitles());
+    }
+
+    public function testAFailureKeepsAnOpenEntityManager(): void
+    {
+        $unitOfWork = $this->entityManager->getUnitOfWork();
+
+        $this->batch->run($this->ids, static function (): void {
+            throw new \LogicException('Refused');
+        }, self::FAILURE);
+
+        self::assertSame($unitOfWork, $this->entityManager->getUnitOfWork());
+    }
+
     public function testStopsOnAGivenException(): void
     {
         $quotaExceeded = new \OverflowException('No quota left');

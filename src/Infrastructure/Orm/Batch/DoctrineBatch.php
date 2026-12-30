@@ -29,11 +29,14 @@ final readonly class DoctrineBatch implements BatchInterface
         foreach ($ids as $id) {
             try {
                 $added = $work($id);
+                if ($connection->getTransactionNestingLevel() > $outerLevel) {
+                    throw new \LogicException('The work did not end its transaction.');
+                }
+
                 $done += \is_int($added) ? $added : 1;
             } catch (\Throwable $exception) {
                 $context = ['id' => \is_int($id) ? $id : (string) $id, 'exception' => $exception];
                 $this->rollBack($connection, $outerLevel);
-                $this->managerRegistry->resetManager();
 
                 if ($this->isAnyOf($exception, $stopOn)) {
                     $this->logger->warning('The batch was stopped at {id}, the rest was left out.', $context);
@@ -44,7 +47,7 @@ final readonly class DoctrineBatch implements BatchInterface
                 ++$failed;
                 $this->logger->error($failureMessage, $context);
             } finally {
-                $this->getEntityManager()->clear();
+                $this->forgetEntities();
             }
         }
 
@@ -57,13 +60,25 @@ final readonly class DoctrineBatch implements BatchInterface
     private function rollBack(Connection $connection, int $outerLevel): void
     {
         try {
-            while ($connection->getTransactionNestingLevel() > $outerLevel) {
+            for ($level = $connection->getTransactionNestingLevel(); $level > $outerLevel; --$level) {
                 $connection->rollBack();
             }
         } catch (\Throwable) {
             // The server has already ended it, the next query opens the connection again.
             $connection->close();
         }
+    }
+
+    /**
+     * A new entity manager only instead of a closed one, it loses the filters the caller switched.
+     */
+    private function forgetEntities(): void
+    {
+        if (!$this->getEntityManager()->isOpen()) {
+            $this->managerRegistry->resetManager();
+        }
+
+        $this->getEntityManager()->clear();
     }
 
     /**
