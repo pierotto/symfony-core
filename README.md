@@ -14,6 +14,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
 - skipping scheduled tasks missed by a long time
+- a batch in which one bad record does not stop the others
 - the body of a request in Sentry, without secrets
 - accepting, checking and storing uploaded files
 - processing uploaded images and making their variants
@@ -112,6 +113,56 @@ final class GenerateInvoicesCommand
 - Without the option nothing changes and the attribute does nothing.
 - A value that is not a positive whole number stops the boot with an `InvalidConfigurationException`, an environment variable included.
 - With the option set and the scheduler not installed or not enabled, the container build fails with an `InvalidConfigurationException`. For such an environment set it to `~`.
+
+## Batch
+
+A scheduled task often goes through records that do not depend on each other. One that fails must not stop the rest:
+
+```php
+use Pierotto\SymfonyCore\Domain\Batch\BatchInterface;
+
+$result = $this->batch->run(
+    $this->orderRepository->findExpiredIds($this->clock->now()),
+    function (int $id): int {
+        $order = $this->orderRepository->findOne($id);
+
+        return $this->transaction->run(function () use ($order): int {
+            if (!$order->isExpired($this->clock->now())) {
+                return 0; // paid since the list was read
+            }
+
+            $order->cancel();
+
+            return 1;
+        }, $order);
+    },
+    'Order {id} could not be cancelled.',
+);
+
+return 0 === $result->failed ? Command::SUCCESS : Command::FAILURE;
+```
+
+- **The list only says what to look at.** Give it ids, `int`, `string`, `Ulid` or `Uuid`, load the record inside the work and check there that it still needs it.
+- **A failure** is logged as an error with the given message and with `id` and `exception` in the context, and counted in `$result->failed`. The entity manager works again for the next record, also after a failed `flush()`. After that, and after any failure inside `TransactionInterface`, it is a new one with the filters of the configuration. When the work depends on a filter switched at run time, switch it inside the work.
+- **A transaction the work did not end** is rolled back and the record counts as failed, even without an exception.
+- **After every record** all entities are detached, those loaded before the batch too. What a skipped or a failed record changed and did not save is lost.
+- **`$result->done`** adds up what the work returns: 0 for a skipped record, more when one record stands for several things. Work that returns nothing counts as 1.
+- **Every record saves on its own.** Do not wrap the batch in a transaction. Inside the work `flush()`, [`TransactionInterface`](#transaction) or both can be used.
+- A generator can end the batch by returning, for example when its time is up. An exception it throws is not caught and the result is lost.
+
+Some failures make the rest pointless, such as an exhausted quota of another service. Name their exceptions, subclasses count too:
+
+```php
+$result = $this->batch->run($ids, $work, 'Page {id} could not be measured.', QuotaExceededException::class);
+
+if (null !== $result->stoppedBy) {
+    // the exception, the records after it were not touched
+}
+```
+
+The record that stopped the batch counts neither as done nor as failed. The stop is logged as a warning.
+
+Nothing is repeated and nothing is locked. It uses the default entity manager and works also in `Application`, the interface knows nothing about Doctrine.
 
 ## Request data in Sentry
 
