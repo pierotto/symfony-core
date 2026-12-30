@@ -141,7 +141,7 @@ return 0 === $result->failed ? Command::SUCCESS : Command::FAILURE;
 ```
 
 - **The list only says what to look at.** Give it ids, `int`, `string`, `Ulid` or `Uuid`, load the record inside the work and check there that it still needs it.
-- **A failure** is logged as an error with the given message and with `id` and `exception` in the context, and counted in `$result->failed`. The entity manager works again for the next record, also after a failed `flush()`. A new one replaces it then, with the filters of the configuration, not those switched on or off at run time.
+- **A failure** is logged as an error with the given message and with `id` and `exception` in the context, and counted in `$result->failed`. The entity manager works again for the next record, also after a failed `flush()`. After that, and after any failure inside `TransactionInterface`, it is a new one with the filters of the configuration. When the work depends on a filter switched at run time, switch it inside the work.
 - **A transaction the work did not end** is rolled back and the record counts as failed, even without an exception.
 - **After every record** all entities are detached, those loaded before the batch too. What a skipped or a failed record changed and did not save is lost.
 - **`$result->done`** adds up what the work returns: 0 for a skipped record, more when one record stands for several things. Work that returns nothing counts as 1.
