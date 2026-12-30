@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore;
 
 use Doctrine\ORM\Events;
+use Pierotto\SymfonyCore\Domain\Batch\BatchInterface;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Batch\DoctrineBatch;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineTransaction;
 use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunPass;
@@ -131,6 +133,8 @@ final class SymfonyCoreBundle extends AbstractBundle
             ->set(SentryRequestData::class)->args([service('request_stack'), service(RequestDataMasker::class)])
             ->set(DoctrineTransaction::class)->args([service('doctrine')])
             ->alias(TransactionInterface::class, DoctrineTransaction::class)
+            ->set(DoctrineBatch::class)->args([service('doctrine'), service('logger')])
+            ->alias(BatchInterface::class, DoctrineBatch::class)
             ->set(TimestampListener::class)->args([service(ClockInterface::class)])
                 ->tag('doctrine.event_listener', ['event' => Events::prePersist])
                 ->tag('doctrine.event_listener', ['event' => Events::onFlush])

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore\Tests;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Pierotto\SymfonyCore\Domain\Batch\BatchInterface;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\Infrastructure\Sentry\SentryRequestData;
@@ -66,6 +67,7 @@ class TestKernel extends Kernel
         $container->services()->set(CategoryRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->set(CoverRepository::class)->autowire()->autoconfigure()->public();
         $container->services()->set(TagRepository::class)->autowire()->autoconfigure()->public();
+        $container->services()->alias('test.batch', BatchInterface::class)->public();
         $container->services()->alias('test.clock', ClockInterface::class)->public();
         $container->services()->alias('test.transaction', TransactionInterface::class)->public();
     }

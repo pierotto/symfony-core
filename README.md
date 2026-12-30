@@ -5,6 +5,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - a clock with date arithmetic that tests can freeze
 - the seconds of a `Retry-After` header
 - a generic Doctrine repository that only reads
+- a batch in which one bad record does not stop the others
 - a transaction that locks, saves and cleans up after a failure
 - the identifier of an entity as an integer, a UUID or a ULID
 - the time of creation and of the last edit filled in by itself
@@ -691,6 +692,53 @@ if ($paid) {
 In a transaction that has already read from the database, MariaDB refuses to lock a row somebody changed since. That is why the locks come first.
 
 It uses the default entity manager. A single `flush()` is already a transaction of its own and does not need this.
+
+## Batch
+
+A scheduled task often goes through records that do not depend on each other. One that fails must not stop the rest:
+
+```php
+use Pierotto\SymfonyCore\Domain\Batch\BatchInterface;
+
+$result = $this->batch->run(
+    $this->orderRepository->findExpiredIds($this->clock->now()),
+    function (int $id): int {
+        $order = $this->orderRepository->findOne($id);
+        if (!$order->isExpired($this->clock->now())) {
+            return 0; // paid since the list was read
+        }
+
+        $order->cancel();
+        $this->entityManager->flush();
+
+        return 1;
+    },
+    'Order {id} could not be cancelled.',
+);
+
+return 0 === $result->failed ? Command::SUCCESS : Command::FAILURE;
+```
+
+- **The list only says what to look at.** Give it ids, `int`, `string`, `Ulid` or `Uuid`, load the record inside the work and check there that it still needs it.
+- **A failure** is logged as an error with the given message and with `id` and `exception` in the context, and counted in `$result->failed`. A transaction the work left open is rolled back and the entity manager works again, also after a failed `flush()`.
+- **After every record** all entities are detached, those loaded before the batch too. What a skipped or a failed record changed and did not save is lost.
+- **`$result->done`** adds up what the work returns: 0 for a skipped record, more when one record stands for several things. Work that returns nothing counts as 1.
+- **Every record saves on its own.** Do not wrap the batch in a transaction. Inside the work `flush()`, [`TransactionInterface`](#transaction) or both can be used.
+- An exception thrown while the list is being read is not caught, so a generator can end the batch when its time is up.
+
+Some failures make the rest pointless, such as an exhausted quota of another service. Name their exceptions, subclasses count too:
+
+```php
+$result = $this->batch->run($ids, $work, 'Page {id} could not be measured.', QuotaExceededException::class);
+
+if (null !== $result->stoppedBy) {
+    // the exception, the records after it were not touched
+}
+```
+
+The record that stopped the batch counts neither as done nor as failed. The stop is logged as a warning.
+
+Nothing is repeated and nothing is locked. It uses the default entity manager and works also in `Application`, the interface knows nothing about Doctrine.
 
 ## Repository
 
