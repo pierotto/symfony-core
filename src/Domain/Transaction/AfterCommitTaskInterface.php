@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pierotto\SymfonyCore\Domain\Transaction;
+
+/**
+ * One of the methods is called, once. Neither is when the process dies first, the task is only in memory.
+ */
+interface AfterCommitTaskInterface
+{
+    /**
+     * The change is saved, do the work.
+     */
+    public function run(): void;
+
+    /**
+     * The change was rolled back, clean up what was prepared for it.
+     */
+    public function discard(): void;
+}
