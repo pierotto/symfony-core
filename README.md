@@ -575,9 +575,9 @@ $queryBuilder
 
 - The result is a value of a parameter. Do not put it into the text of a query.
 - An empty text matches every row that is not null. Leave the condition out when there is nothing to search for.
-- Upper and lower case and accents are up to the collation of the column. Where it tells them apart, use `LOWER(c.name) LIKE :name` with `LikePattern::contains(Strings::lower($search))`.
+- Upper and lower case and accents are up to the collation of the column. Where it tells the case apart, use `LOWER(c.name) LIKE :name` with `LikePattern::contains(Strings::lower($search))`.
 - The text is not trimmed or split into words.
-- MariaDB, MySQL and PostgreSQL escape with a backslash on their own. SQLite and MariaDB with `NO_BACKSLASH_ESCAPES` have no escape character. There name another one, in the query and in the call. That works in every one of them:
+- MariaDB, MySQL and PostgreSQL escape with a backslash on their own. SQLite, and MariaDB and MySQL with `NO_BACKSLASH_ESCAPES`, have no escape character. There name another one, in the query and in the call. That works in every one of them:
 
 ```php
 $queryBuilder
