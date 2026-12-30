@@ -98,7 +98,7 @@ final class MariaDbAfterCommitTest extends TestCase
         self::assertSame(['0', '7'], $seen);
     }
 
-    public function testATaskMaySaveInATransactionOfItsOwn(): void
+    public function testTheTransactionIsOverWhenATaskRuns(): void
     {
         $this->transaction->run(fn () => $this->afterCommit->run(function (): void {
             $seat = $this->getSeat(1);

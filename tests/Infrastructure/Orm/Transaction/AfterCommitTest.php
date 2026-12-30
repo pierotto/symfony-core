@@ -216,7 +216,7 @@ final class AfterCommitTest extends KernelTestCase
         self::assertSame(['run other', 'run default'], $this->calls->getArrayCopy());
     }
 
-    public function testATaskMaySaveInATransactionOfItsOwn(): void
+    public function testTheTransactionIsOverWhenATaskRuns(): void
     {
         $this->transaction->run(function (): void {
             $this->afterCommit->run(function (): void {
