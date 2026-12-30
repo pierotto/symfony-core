@@ -8,11 +8,13 @@ use Doctrine\ORM\Events;
 use Pierotto\SymfonyCore\Domain\Batch\BatchInterface;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
+use Pierotto\SymfonyCore\Domain\Transaction\AfterCommitInterface;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Batch\DoctrineBatch;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineAfterCommit;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineTransaction;
 use Pierotto\SymfonyCore\Infrastructure\Scheduler\MissedRunPass;
 use Pierotto\SymfonyCore\Infrastructure\Sentry\RequestDataMasker;
@@ -133,6 +135,8 @@ final class SymfonyCoreBundle extends AbstractBundle
             ->alias(BatchInterface::class, DoctrineBatch::class)
             ->set(RequestDataMasker::class)->args([$config['sentry']['hidden_fields'], $config['sentry']['hidden_digits']])
             ->set(SentryRequestData::class)->args([service('request_stack'), service(RequestDataMasker::class)])
+            ->set(DoctrineAfterCommit::class)->args([service('doctrine'), service('logger')])
+            ->alias(AfterCommitInterface::class, DoctrineAfterCommit::class)
             ->set(DoctrineTransaction::class)->args([service('doctrine')])
             ->alias(TransactionInterface::class, DoctrineTransaction::class)
             ->set(TimestampListener::class)->args([service(ClockInterface::class)])

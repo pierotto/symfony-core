@@ -7,6 +7,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - the key of a client for a limit by IP address
 - a generic Doctrine repository that only reads
 - a transaction that locks, saves and cleans up after a failure
+- work that waits for the commit of a transaction
 - the identifier of an entity as an integer, a UUID or a ULID
 - the time of creation and of the last edit filled in by itself
 - functions for working with text and numbers
@@ -796,6 +797,64 @@ if ($paid) {
 In a transaction that has already read from the database, MariaDB refuses to lock a row somebody changed since. That is why the locks come first.
 
 It uses the default entity manager. A single `flush()` is already a transaction of its own and does not need this.
+
+## Work after the commit
+
+A message sent inside a transaction is faster than its commit: the worker reads the old state, and after a rollback it works with a change that never happened. The same goes for a deleted file or a call to another service. Code that knows where the transaction ends does such work after it. A listener, or a class called from several places, does not know that:
+
+```php
+use Pierotto\SymfonyCore\Domain\Transaction\AfterCommitInterface;
+
+$this->afterCommit->run(fn () => $this->messageBus->dispatch(new OrderPaid($id)));
+```
+
+Turn it on for every connection it is used with. Without that nothing changes for the connection and `run()` throws a `LogicException`:
+
+```yaml
+# config/packages/doctrine.yaml
+doctrine:
+    dbal:
+        wrapper_class: Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\AfterCommitConnection
+        # with several connections: connections.<name>.wrapper_class
+```
+
+- **In a transaction** the work waits for the commit of the outermost one, then it is done in the order it was added. It does not matter who opened the transaction: `TransactionInterface`, `wrapInTransaction()`, `beginTransaction()` or a `flush()`.
+- **Outside a transaction** it is done at once.
+- **A rollback** and a closed connection discard it. A rollback of an inner transaction discards only what was added in that one.
+- **A failed commit** of the outermost transaction forgets it: the work is neither done nor discarded. When the connection is lost in the middle of a commit, nobody knows whether the change is saved.
+- **A failure** of the work is logged as an error and the rest goes on, outside a transaction too. The caller never learns about it, the change is already saved.
+- **Every connection has its own work.** `run()` waits for the connection of the default entity manager, the second argument names another one: `$this->afterCommit->run($task, 'reporting')`.
+- **It is only in memory.** When the process dies right after the commit, the work is lost. Save what must not get lost in the same transaction. A Messenger transport in the same database does that when the message is dispatched inside the transaction, so do not move such a dispatch here.
+
+Work that has something to clean up after a rollback implements `AfterCommitTaskInterface`:
+
+```php
+final readonly class ReplaceFile implements AfterCommitTaskInterface
+{
+    // …
+
+    public function run(): void
+    {
+        $this->upload->delete($this->oldPath);
+    }
+
+    public function discard(): void
+    {
+        $this->upload->delete($this->newPath);
+    }
+}
+```
+
+- The work must not save with the entity manager. When that fails, all entities are detached, but the failure is only logged and the caller does not learn that its next `flush()` saves nothing. Send a message to a queue, one handled synchronously has the same problem. A query on the DBAL connection is fine, also in `$connection->transactional()`: the first transaction is already over. `TransactionInterface` and `wrapInTransaction()` use the entity manager.
+- Without an outer transaction, work added by `postPersist`, `preUpdate`, `postUpdate` or `postRemove` waits for the commit of the `flush()`. `prePersist`, `preRemove`, `preFlush` and `onFlush` come before its transaction starts, so work added there is done at once, before anything is saved. Collect it there, add it in `postFlush` and empty the list in `onClear` too, which Doctrine also calls after a failed `flush()`. Otherwise a worker adds it with its next message.
+- With `auto_commit: false` a new transaction starts right after a commit, so the work already runs inside it. Such a connection is not supported.
+- Only the methods of the DBAL connection are watched, not `COMMIT` or `SAVEPOINT` written as SQL. In MariaDB a change of the schema commits on its own too.
+- A connection can have one wrapper, so it cannot be combined with `PrimaryReadReplicaConnection`.
+
+**In tests** that run inside a transaction:
+
+- `dama/doctrine-test-bundle` needs nothing. Its transaction is under the connection, so the commits of the application still run the work.
+- With `beginTransaction()` in `setUp()` nothing is ever committed and the work is never done. Use the bundle above, or give the tested class an `AfterCommitInterface` that runs the work at once.
 
 ## Repository
 
