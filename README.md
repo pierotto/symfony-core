@@ -4,6 +4,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 
 - a clock with date arithmetic that tests can freeze
 - the seconds of a `Retry-After` header
+- the key of a client for a limit by IP address
 - a generic Doctrine repository that only reads
 - a transaction that locks, saves and cleans up after a failure
 - the identifier of an entity as an integer, a UUID or a ULID
@@ -505,7 +506,7 @@ The interfaces declare the getters as `?\DateTimeImmutable`. Leave the null out 
 `Pierotto\SymfonyCore\Domain\RateLimit\RetryAfter` counts the seconds for the header from the moment a limiter of `symfony/rate-limiter` returned:
 
 ```php
-$limit = $this->loginLimiter->create($ip)->consume();
+$limit = $this->loginLimiter->create(ClientKey::fromIp($request->getClientIp()))->consume();
 if (!$limit->isAccepted()) {
     throw new TooManyRequestsHttpException(RetryAfter::seconds($limit->getRetryAfter()));
 }
@@ -517,6 +518,30 @@ if (!$limit->isAccepted()) {
 - It takes only the moment, so the package does not need `symfony/rate-limiter`.
 
 It reads the real time, not the [clock](#clock). The limiters of Symfony call `microtime()` and cannot be given a clock, so with a clock frozen in a test the difference would be days or years. For the same reason use it only for a moment from a limiter, not for one computed by the clock.
+
+## Client of a rate limit
+
+`Pierotto\SymfonyCore\Domain\RateLimit\ClientKey` says who a limit by IP address counts as one client. Use it for every such limit:
+
+```php
+$limit = $this->contactLimiter->create(ClientKey::fromIp($request->getClientIp()))->consume();
+```
+
+A client with IPv6 usually has a whole /64 network. With the full address as the key it takes another one for each attempt and the limit never stops it.
+
+| Address | Key |
+|---|---|
+| `203.0.113.7` | `203.0.113.7` |
+| `2001:db8:1:2:3:4:5:6` | `2001:db8:1:2::/64` |
+| `::ffff:203.0.113.7`, IPv4 written as IPv6 | `203.0.113.7` |
+| null, an empty text and anything that is not an address | `unknown` |
+
+- It takes a text, so code that does not know the request can use it too. The address must come without a port and brackets, as `Request::getClientIp()` returns it.
+- Behind a proxy set `framework.trusted_proxies`, otherwise every visitor has the address of the proxy.
+- Clients without an address share one limit.
+- A key made of more parts takes it as one of them: `ClientKey::fromIp($ip) . '|' . $email`.
+- `login_throttling` of a current Symfony counts networks on its own.
+- It is a key for a limiter, not an anonymized address. An IPv4 address stays whole.
 
 ## Strings
 
