@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit\Fixture;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction\Fixture;
 
 use Pierotto\SymfonyCore\Domain\Transaction\AfterCommitTaskInterface;
 

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception as DbalException;
@@ -11,9 +11,9 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Pierotto\SymfonyCore\Domain\Transaction\AfterCommitInterface;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
-use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit\Fixture\AfterCommitKernel;
-use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit\Fixture\RecordingTask;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Repository\Fixture\Article;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction\Fixture\AfterCommitKernel;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction\Fixture\RecordingTask;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;

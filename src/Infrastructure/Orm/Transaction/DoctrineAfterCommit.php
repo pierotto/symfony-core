@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Infrastructure\Orm\AfterCommit;
+namespace Pierotto\SymfonyCore\Infrastructure\Orm\Transaction;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;

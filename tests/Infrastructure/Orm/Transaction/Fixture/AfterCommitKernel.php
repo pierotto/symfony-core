@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit\Fixture;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction\Fixture;
 
 use Pierotto\SymfonyCore\Domain\Transaction\AfterCommitInterface;
-use Pierotto\SymfonyCore\Infrastructure\Orm\AfterCommit\AfterCommitConnection;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\AfterCommitConnection;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
 use Pierotto\SymfonyCore\Tests\TestKernel;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;

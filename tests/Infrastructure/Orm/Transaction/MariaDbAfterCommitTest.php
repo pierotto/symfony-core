@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit;
+namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction;
 
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DeadlockException;
@@ -11,10 +11,10 @@ use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
-use Pierotto\SymfonyCore\Infrastructure\Orm\AfterCommit\AfterCommitConnection;
-use Pierotto\SymfonyCore\Infrastructure\Orm\AfterCommit\DoctrineAfterCommit;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\AfterCommitConnection;
+use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineAfterCommit;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineTransaction;
-use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\AfterCommit\Fixture\RecordingTask;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction\Fixture\RecordingTask;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction\Fixture\Seat;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
 
@@ -47,7 +47,7 @@ final class MariaDbAfterCommitTest extends TestCase
             self::markTestSkipped('TEST_MARIADB_HOST is not set.');
         }
 
-        $configuration = ORMSetup::createAttributeMetadataConfig([\dirname(__DIR__) . '/Transaction/Fixture'], true);
+        $configuration = ORMSetup::createAttributeMetadataConfig([__DIR__ . '/Fixture'], true);
         $configuration->enableNativeLazyObjects(true);
         $this->entityManager = new EntityManager(DriverManager::getConnection([
             'driver' => 'pdo_mysql',

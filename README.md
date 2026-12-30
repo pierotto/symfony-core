@@ -709,7 +709,7 @@ Turn it on for every connection it is used with. Without that nothing changes fo
 # config/packages/doctrine.yaml
 doctrine:
     dbal:
-        wrapper_class: Pierotto\SymfonyCore\Infrastructure\Orm\AfterCommit\AfterCommitConnection
+        wrapper_class: Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\AfterCommitConnection
         # with several connections: connections.<name>.wrapper_class
 ```
 
