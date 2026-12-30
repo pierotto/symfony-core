@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Pierotto\SymfonyCore\Domain\Transaction;
 
 /**
- * One of the methods is called, once. Neither is when the process dies first, the task is only in memory.
+ * At most one of the methods is called, once. Neither is when the commit itself fails, because the change may
+ * be saved, or when the process dies first, the task is only in memory.
  */
 interface AfterCommitTaskInterface
 {

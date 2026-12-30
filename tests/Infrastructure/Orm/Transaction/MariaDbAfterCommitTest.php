@@ -6,6 +6,7 @@ namespace Pierotto\SymfonyCore\Tests\Infrastructure\Orm\Transaction;
 
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -142,6 +143,25 @@ final class MariaDbAfterCommitTest extends TestCase
         $this->transaction->run(fn () => $this->add('next message'));
         self::assertSame('run next message', $this->calls[2]);
         self::assertCount(3, $this->calls);
+    }
+
+    public function testAConnectionLostInTheCommitNeitherRunsNorDiscards(): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+        $this->add('a');
+        $id = $connection->fetchOne('SELECT CONNECTION_ID()');
+        \assert(\is_int($id));
+        $this->other->query('KILL ' . $id);
+
+        try {
+            $connection->commit();
+            self::fail('The commit went through a killed connection.');
+        } catch (DriverException) {
+        }
+        $connection->close();
+
+        self::assertSame([], $this->calls->getArrayCopy());
     }
 
     private function add(string $name): void

@@ -34,27 +34,26 @@ final class AfterCommitConnection extends Connection
 
     public function commit(): void
     {
-        $level = $this->getTransactionNestingLevel();
-
-        try {
-            parent::commit();
-        } catch (\Throwable $exception) {
-            // A transaction marked as rollback-only is still open, its tasks wait for the rollback.
-            $this->discardFrom($this->getTransactionNestingLevel() + 1);
-
-            throw $exception;
-        }
-
-        if ($level > 1) {
-            foreach ($this->waiting as $i => [$taskLevel]) {
-                $this->waiting[$i][0] = \min($taskLevel, $level - 1);
+        if (1 !== $this->getTransactionNestingLevel() || $this->isRollbackOnly()) {
+            try {
+                parent::commit();
+            } finally {
+                // Also after a failure, the outer transaction decides.
+                $level = $this->getTransactionNestingLevel();
+                foreach ($this->waiting as $i => [$taskLevel]) {
+                    $this->waiting[$i][0] = \min($taskLevel, $level);
+                }
             }
 
             return;
         }
 
+        // Taken out first: when the commit fails, on a lost connection for example, nobody knows whether the
+        // change is saved. Discarding could then delete what a saved row refers to.
         $tasks = $this->waiting;
         $this->waiting = [];
+        parent::commit();
+
         foreach ($tasks as [, $task]) {
             $task->run();
         }

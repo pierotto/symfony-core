@@ -126,6 +126,18 @@ final class AfterCommitTest extends KernelTestCase
         self::assertSame(['run outer', 'run second inner'], \array_slice($this->calls->getArrayCopy(), 2));
     }
 
+    public function testARollbackKeepsWhatAnEarlierInnerTransactionCommitted(): void
+    {
+        $this->connection->beginTransaction();
+        $this->connection->transactional(fn () => $this->add('committed'));
+        $this->connection->beginTransaction();
+        $this->add('rolled back');
+        $this->connection->rollBack();
+        $this->connection->commit();
+
+        self::assertSame(['discard rolled back', 'run committed'], $this->calls->getArrayCopy());
+    }
+
     public function testAnOuterRollbackDiscardsWhatAnInnerTransactionCommitted(): void
     {
         $this->connection->beginTransaction();
@@ -223,7 +235,7 @@ final class AfterCommitTest extends KernelTestCase
         self::assertSame(1, $this->countArticles());
     }
 
-    public function testAFailedCommitDiscards(): void
+    public function testACommitWithAnUnknownResultNeitherRunsNorDiscards(): void
     {
         $this->connection->beginTransaction();
         $this->add('a');
@@ -234,8 +246,9 @@ final class AfterCommitTest extends KernelTestCase
             self::fail('There was nothing to commit.');
         } catch (DbalException|\PDOException) {
         }
+        $this->connection->close();
 
-        self::assertSame(['discard a'], $this->calls->getArrayCopy());
+        self::assertSame([], $this->calls->getArrayCopy());
     }
 
     public function testARefusedCommitWaitsForTheRollback(): void
