@@ -13,7 +13,7 @@ use Psr\Log\LoggerInterface;
 final readonly class LoggedTask implements AfterCommitTaskInterface
 {
     /**
-     * @param AfterCommitTaskInterface|\Closure(): void $task
+     * @param AfterCommitTaskInterface|\Closure(): mixed $task
      */
     public function __construct(
         private AfterCommitTaskInterface|\Closure $task,

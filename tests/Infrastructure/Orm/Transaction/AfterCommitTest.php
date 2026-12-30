@@ -65,6 +65,13 @@ final class AfterCommitTest extends KernelTestCase
         self::assertSame(['run a'], $this->calls->getArrayCopy());
     }
 
+    public function testAcceptsAClosureThatReturnsAnObject(): void
+    {
+        $this->afterCommit->run(fn () => $this->record('closure'));
+
+        self::assertSame(['closure'], $this->calls->getArrayCopy());
+    }
+
     public function testRunsInOrderAfterTheCommit(): void
     {
         $this->connection->beginTransaction();
@@ -295,6 +302,16 @@ final class AfterCommitTest extends KernelTestCase
     private function add(string $name, ?\Throwable $failure = null, ?string $connection = null): void
     {
         $this->afterCommit->run(new RecordingTask($name, $this->calls, $failure), $connection);
+    }
+
+    /**
+     * @return \ArrayObject<int, string>
+     */
+    private function record(string $call): \ArrayObject
+    {
+        $this->calls->append($call);
+
+        return $this->calls;
     }
 
     private function countArticles(): mixed
