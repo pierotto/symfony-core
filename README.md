@@ -10,6 +10,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - the identifier of an entity as an integer, a UUID or a ULID
 - the time of creation and of the last edit filled in by itself
 - functions for working with text and numbers
+- a text from the user in `LIKE`, without its wildcards
 - exact decimal numbers and money
 - a timeout for SMTP servers that do not respond
 - skipping scheduled tasks missed by a long time
@@ -580,6 +581,34 @@ Strings::slug('Müller & Söhne', 'de');           // 'mueller-soehne'
 - `slug()` returns an empty text when nothing is left, for example for an emoji alone. Check it before using the slug in a URL.
 
 For bytes, such as a size limit or binary data, use native `strlen()` and `substr()`.
+
+## Search with LIKE
+
+In `LIKE` a `%` means anything and a `_` any character. Put into a pattern as it came, `jan_novak` also finds `janXnovak` and `%` alone finds everything. `Pierotto\SymfonyCore\Infrastructure\Orm\LikePattern` makes a pattern in which the text means only itself:
+
+```php
+$queryBuilder
+    ->andWhere('c.name LIKE :name')
+    ->setParameter('name', LikePattern::contains($search));
+```
+
+| Call | Pattern for `50%` |
+|---|---|
+| `contains($text)` | `%50\%%` |
+| `startsWith($text)` | `50\%%` |
+| `endsWith($text)` | `%50\%` |
+
+- The result is a value of a parameter. Do not put it into the text of a query.
+- An empty text matches every row that is not null. Leave the condition out when there is nothing to search for.
+- Upper and lower case and accents are up to the collation of the column. Where it tells the case apart, use `LOWER(c.name) LIKE :name` with `LikePattern::contains(Strings::lower($search))`.
+- The text is not trimmed or split into words.
+- MariaDB, MySQL and PostgreSQL escape with a backslash on their own. SQLite, and MariaDB and MySQL with `NO_BACKSLASH_ESCAPES`, have no escape character. There name another one, in the query and in the call. That works in every one of them:
+
+```php
+$queryBuilder
+    ->andWhere("c.name LIKE :name ESCAPE '!'")
+    ->setParameter('name', LikePattern::contains($search, '!'));
+```
 
 ## Numbers
 
