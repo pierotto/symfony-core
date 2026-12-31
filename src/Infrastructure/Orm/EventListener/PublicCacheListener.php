@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Infrastructure\Orm\EventListener;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\OnClearEventArgs;
 use Doctrine\ORM\Event\OnFlushEventArgs;
+use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\ORM\UnitOfWork;
 use Pierotto\SymfonyCore\Domain\Cache\InvalidatesPublicCacheInterface;
 use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
@@ -17,57 +20,65 @@ use Pierotto\SymfonyCore\Domain\Exception\PublicCacheNotDroppedException;
  */
 final class PublicCacheListener
 {
-    private bool $isPublicContentChanged = false;
+    /**
+     * Another entity manager may flush or be cleared before the flush of the first one is committed.
+     *
+     * @var \WeakMap<EntityManagerInterface, true>
+     */
+    private \WeakMap $changed;
 
-    private ?PublicCacheNotDroppedException $failure = null;
+    /** @var \WeakMap<EntityManagerInterface, PublicCacheNotDroppedException> */
+    private \WeakMap $failures;
 
     public function __construct(private readonly PublicCacheInvalidatorInterface $publicCacheInvalidator)
     {
+        $this->changed = new \WeakMap();
+        $this->failures = new \WeakMap();
     }
 
     public function onFlush(OnFlushEventArgs $args): void
     {
-        // Never set back to false here: another entity manager may flush before this flush ends.
-        if ($this->changesPublicContent($args->getObjectManager()->getUnitOfWork())) {
-            $this->isPublicContentChanged = true;
+        $entityManager = $args->getObjectManager();
+        if ($this->changesPublicContent($entityManager->getUnitOfWork())) {
+            $this->changed[$entityManager] = true;
         }
     }
 
-    public function postFlush(): void
+    public function postFlush(PostFlushEventArgs $args): void
     {
-        $this->drop();
+        $this->drop($args->getObjectManager());
     }
 
     /**
      * Doctrine clears the entity manager after a failed flush. When the connection was lost during the commit,
      * the change may be saved. The failure is only logged here, the caller gets the one of the flush.
      */
-    public function onClear(): void
+    public function onClear(OnClearEventArgs $args): void
     {
-        $this->drop();
-        $this->failure = null;
+        $this->drop($args->getObjectManager());
+        unset($this->failures[$args->getObjectManager()]);
     }
 
-    public function takeFailure(): ?PublicCacheNotDroppedException
+    public function takeFailure(EntityManagerInterface $entityManager): ?PublicCacheNotDroppedException
     {
-        $failure = $this->failure;
-        $this->failure = null;
+        $failure = $this->failures[$entityManager] ?? null;
+        unset($this->failures[$entityManager]);
 
         return $failure;
     }
 
-    private function drop(): void
+    private function drop(EntityManagerInterface $entityManager): void
     {
-        if (!$this->isPublicContentChanged) {
+        if (!isset($this->changed[$entityManager])) {
             return;
         }
 
-        $this->isPublicContentChanged = false;
+        unset($this->changed[$entityManager]);
 
         try {
             $this->publicCacheInvalidator->invalidate();
         } catch (PublicCacheNotDroppedException $exception) {
-            $this->failure = $exception;
+            $this->failures[$entityManager] = $exception;
         }
     }
 

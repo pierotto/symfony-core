@@ -73,7 +73,11 @@ final class PublicPageCache implements ResetInterface
         }
 
         $exception = new PublicCacheNotDroppedException($this->lifetime, $previous);
-        $this->logger->error('The cache of public pages could not be dropped, they may show old data.', ['lifetime' => $this->lifetime, 'exception' => $exception]);
+        try {
+            $this->logger->error('The cache of public pages could not be dropped, they may show old data.', ['lifetime' => $this->lifetime, 'exception' => $exception]);
+        } catch (\Throwable) {
+            // Whoever may not write to the cache often may not write to the log either.
+        }
 
         throw $exception;
     }

@@ -899,7 +899,7 @@ final readonly class ProductPageProvider
 - **After its own edit** a process works with a generation nobody else sees, because its entities may be older than an edit made elsewhere. It ends with the next request or message. A command that edits the content therefore cannot fill the cache for visitors.
 - **The pool** must be shared by all processes and servers. APCu, an array or a chain that contains them would keep the old generation in the others. The generation is read in every request, also in one that does not use the cache, so set a short timeout of the connection.
 - **Old entries** are not deleted by an edit, they only expire. A pool in files deletes them only with `cache:pool:prune`, run it regularly.
-- **After a deploy** the cache may hold objects of a class that has changed meanwhile. Drop it whenever the shape of the stored data changes, or after a migration that changed the content:
+- **After a deploy** the cache may hold objects of a class that has changed meanwhile. When the shape of the stored data changes, change the name of the entry too, such as `product.v2.`. After a migration that changed the content drop the cache, `cache.app` is the configured pool:
 
 ```bash
 bin/console cache:pool:delete cache.app public_page_cache.generation
@@ -915,7 +915,8 @@ use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
 $this->publicCacheInvalidator->holdWhile(fn () => $this->transaction->run($work, $product));
 ```
 
-- `holdWhile()` goes around the transaction, not inside it. The middleware `doctrine_transaction` of Messenger commits only after the handler, where a hold cannot help: use a transaction in the handler instead. It returns the result of the work and drops the cache only when the work changed public content.
+- `holdWhile()` goes around the transaction, not inside it. It returns the result of the work and drops the cache only when the work changed public content.
+- The middleware `doctrine_transaction` of Messenger commits only after the handler, where a hold cannot help: use a transaction in the handler instead.
 - A hold inside a hold leaves the cache to the outermost one.
 - Do not read through the cache inside the work. It still returns the data from before the edit, and what it stores is visible to others before the commit.
 - When the work fails, its exception goes on, even if the cache could not be dropped either.
@@ -924,9 +925,9 @@ $this->publicCacheInvalidator->holdWhile(fn () => $this->transaction->run($work,
 
 `PublicCacheNotDroppedException` is thrown by `holdWhile()`, or by a `flush()` without a transaction. The change is saved, do not repeat it. The pages may show the old data for up to `$exception->lifetime` seconds. The usual cause is a cache server that does not respond, or a command run by a user who may not write to the directory of the cache. Saving the same content again changes nothing and drops nothing, delete the generation with the command above.
 
-- After a `flush()` all entities are detached: load them again before you continue.
+- When a `flush()` throws it, all entities are detached: load them again before you continue.
 - In a message handler catch it, otherwise Messenger repeats the work that is already saved.
-- Put `holdWhile()` around a whole [batch](#batch). Otherwise every record drops the cache, and a saved one counts as failed when that is not possible.
+- Put `holdWhile()` around a whole [batch](#batch). Otherwise every record drops the cache, and a saved one counts as failed when that is not possible. The pages stay old until the batch ends, or until they expire when the process dies in the middle. A failed drop at the end replaces the result of the batch, so keep the result in a variable set inside the hold.
 
 It is always logged as an error, also when failed work replaces it with its own exception. In a transaction without `holdWhile()` the exception comes out of the inner `flush()` and rolls the transaction back, its message is not true then.
 

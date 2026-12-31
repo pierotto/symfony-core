@@ -70,8 +70,8 @@ final class PublicPageCacheKernel extends TestKernel
         $container->services()->set('logger', RecordingLogger::class)->public();
         $container->services()->set(self::POOL, BreakablePool::class)->public();
         $container->services()->set(FlushHook::class)->public()
-            ->tag('doctrine.event_listener', ['event' => Events::onFlush])
-            ->tag('doctrine.event_listener', ['event' => Events::postFlush]);
+            ->tag('doctrine.event_listener', ['event' => Events::onFlush, 'priority' => -1])
+            ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => -1]);
         $container->services()->get('kernel')
             ->tag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onRequest', 'priority' => 159]);
 

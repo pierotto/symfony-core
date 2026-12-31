@@ -18,14 +18,15 @@ final readonly class PublicCacheFailureListener
      */
     public function postFlush(PostFlushEventArgs $args): void
     {
-        $failure = $this->publicCacheListener->takeFailure();
+        $entityManager = $args->getObjectManager();
+        $failure = $this->publicCacheListener->takeFailure($entityManager);
         if (null === $failure) {
             return;
         }
 
         // Doctrine forgets what it has saved only after this event, which the exception skips. The next flush
         // would delete the rows of a replaced collection again and not insert the new ones.
-        $args->getObjectManager()->clear();
+        $entityManager->clear();
 
         throw $failure;
     }

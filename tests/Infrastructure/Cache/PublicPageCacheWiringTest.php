@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Tests\Infrastructure\Cache;
 
+use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Event\OnFlushEventArgs;
+use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -15,7 +16,6 @@ use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
 use Pierotto\SymfonyCore\Domain\Exception\PublicCacheNotDroppedException;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageCache;
-use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheListener;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\BreakablePool;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\FlushHook;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\InternalNote;
@@ -200,17 +200,44 @@ final class PublicPageCacheWiringTest extends KernelTestCase
         self::assertTrue($this->isDropped());
     }
 
-    public function testAFlushOfAnotherEntityManagerInTheMiddleDoesNotLoseTheDrop(): void
+    public function testAnotherEntityManagerInTheMiddleOfAFlushDoesNotDropTheCache(): void
     {
-        $listener = new PublicCacheListener($this->invalidator);
-        $other = new EntityManager($this->entityManager->getConnection(), $this->entityManager->getConfiguration());
-        $this->entityManager->persist(new PublicPage());
+        $other = $this->otherEntityManager();
+        $dropped = null;
+        $this->entityManager->getEventManager()->addEventListener(Events::postUpdate, new class(function () use ($other, &$dropped): void {
+            $other->flush();
+            $other->clear();
+            $dropped = $this->isDropped();
+        }) {
+            public function __construct(private readonly \Closure $hook)
+            {
+            }
 
-        $listener->onFlush(new OnFlushEventArgs($this->entityManager));
-        $listener->onFlush(new OnFlushEventArgs($other));
-        $listener->postFlush();
+            public function postUpdate(): void
+            {
+                ($this->hook)();
+            }
+        });
+        $this->page->title = 'Changed';
+        $this->entityManager->flush();
 
+        self::assertFalse($dropped);
         self::assertTrue($this->isDropped());
+    }
+
+    public function testAFailedDropIsNotReportedByAnotherEntityManager(): void
+    {
+        $other = $this->otherEntityManager();
+        $this->pool->isBroken = true;
+        $this->flushHook->postFlush = function () use ($other): void {
+            $this->flushHook->postFlush = null;
+            $other->flush();
+        };
+        $this->page->title = 'Changed';
+
+        $this->flushWithAFailedDrop();
+
+        self::assertFalse($this->entityManager->contains($this->page));
     }
 
     #[DataProvider('statesOfThePool')]
@@ -280,6 +307,14 @@ final class PublicPageCacheWiringTest extends KernelTestCase
     protected static function createKernel(array $options = []): KernelInterface
     {
         return new PublicPageCacheKernel();
+    }
+
+    private function otherEntityManager(): EntityManager
+    {
+        $eventManager = $this->entityManager->getEventManager();
+        \assert($eventManager instanceof EventManager);
+
+        return new EntityManager($this->entityManager->getConnection(), $this->entityManager->getConfiguration(), $eventManager);
     }
 
     private function flushWithAFailedDrop(): void

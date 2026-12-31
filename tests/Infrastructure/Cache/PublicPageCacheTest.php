@@ -10,6 +10,7 @@ use Pierotto\SymfonyCore\Domain\Exception\PublicCacheNotDroppedException;
 use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageCache;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\BreakablePool;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 
@@ -111,6 +112,17 @@ final class PublicPageCacheTest extends TestCase
                 $this->logger->records,
             );
         }
+    }
+
+    public function testAFailedDropIsReportedEvenWhenItCannotBeLogged(): void
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new \UnexpectedValueException('The log cannot be opened.'));
+        $this->pool->isBroken = true;
+
+        $this->expectException(PublicCacheNotDroppedException::class);
+
+        new PublicPageCache($this->pool, $logger, self::LIFETIME)->clear();
     }
 
     /**
