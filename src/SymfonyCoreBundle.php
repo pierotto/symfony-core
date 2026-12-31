@@ -6,13 +6,19 @@ namespace Pierotto\SymfonyCore;
 
 use Doctrine\ORM\Events;
 use Pierotto\SymfonyCore\Domain\Batch\BatchInterface;
+use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Domain\Exception\EntityNotFoundException;
 use Pierotto\SymfonyCore\Domain\Transaction\AfterCommitInterface;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
+use Pierotto\SymfonyCore\Infrastructure\Cache\PublicCacheInvalidator;
+use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageCache;
+use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageGenerationListener;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Batch\DoctrineBatch;
+use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheFailureListener;
+use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineAfterCommit;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineTransaction;
@@ -30,6 +36,7 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
  * @phpstan-import-type ProfileConfig from UploadProfile
@@ -76,6 +83,22 @@ final class SymfonyCoreBundle extends AbstractBundle
                         ->end()
                     ->end()
                 ->end()
+                ->arrayNode('public_page_cache')
+                    ->info('Cache of the data of public pages, dropped when an entity marked with InvalidatesPublicCacheInterface is saved.')
+                    ->canBeEnabled()
+                    ->children()
+                        ->scalarNode('pool')
+                            ->info('Service of the cache pool. All processes and servers of the application must share it.')
+                            ->cannotBeEmpty()
+                            ->defaultValue('cache.app')
+                        ->end()
+                        ->integerNode('lifetime')
+                            ->info('Seconds after which an entry expires even without an edit.')
+                            ->min(1)
+                            ->defaultValue(86400)
+                        ->end()
+                    ->end()
+                ->end()
                 ->append(UploadsExtension::node())
             ->end();
     }
@@ -118,7 +141,7 @@ final class SymfonyCoreBundle extends AbstractBundle
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
-        /** @var array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, sentry: array{hidden_fields: list<string>, hidden_digits: list<string>}, uploads: array<string, ProfileConfig>} $config */
+        /** @var array{timezone: scalar|null, smtp_timeout: scalar|null, scheduler_max_delay: scalar|null, sentry: array{hidden_fields: list<string>, hidden_digits: list<string>}, public_page_cache: array{enabled: bool, pool: string, lifetime: int}, uploads: array<string, ProfileConfig>} $config */
         if (null !== $config['timezone']) {
             $this->assertIsFirst($builder);
         }
@@ -143,6 +166,29 @@ final class SymfonyCoreBundle extends AbstractBundle
                 ->tag('doctrine.event_listener', ['event' => Events::prePersist])
                 ->tag('doctrine.event_listener', ['event' => Events::onFlush])
                 ->tag('doctrine.event_listener', ['event' => Events::preUpdate]);
+
+        if ($config['public_page_cache']['enabled']) {
+            $this->registerPublicPageCache($config['public_page_cache']['pool'], $config['public_page_cache']['lifetime'], $container);
+        }
+    }
+
+    private function registerPublicPageCache(string $pool, int $lifetime, ContainerConfigurator $container): void
+    {
+        $container->services()
+            ->set(PublicPageCache::class)->args([service($pool), service('logger'), $lifetime])
+                ->tag('kernel.reset', ['method' => 'reset'])
+            ->set(PublicCacheInvalidator::class)->args([service(PublicPageCache::class)])
+            ->alias(PublicCacheInvalidatorInterface::class, PublicCacheInvalidator::class)
+            ->set(PublicPageGenerationListener::class)->args([service(PublicPageCache::class)])
+                // Before the router, which may already load the entity of the page.
+                ->tag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onRequest', 'priority' => 160])
+            ->set(PublicCacheListener::class)->args([service(PublicCacheInvalidatorInterface::class)])
+                // Last, other listeners may still change what is being saved.
+                ->tag('doctrine.event_listener', ['event' => Events::onFlush, 'priority' => -1024])
+                ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => 1024])
+                ->tag('doctrine.event_listener', ['event' => Events::onClear])
+            ->set(PublicCacheFailureListener::class)->args([service(PublicCacheListener::class)])
+                ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => -1024]);
     }
 
     /**

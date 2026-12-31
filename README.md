@@ -8,6 +8,7 @@ Building blocks that layered Symfony applications otherwise copy from one anothe
 - a generic Doctrine repository that only reads
 - a transaction that locks, saves and cleans up after a failure
 - work that waits for the commit of a transaction
+- a cache of public pages that shows no old data after an edit
 - the identifier of an entity as an integer, a UUID or a ULID
 - the time of creation and of the last edit filled in by itself
 - functions for working with text and numbers
@@ -855,6 +856,81 @@ final readonly class ReplaceFile implements AfterCommitTaskInterface
 
 - `dama/doctrine-test-bundle` needs nothing. Its transaction is under the connection, so the commits of the application still run the work.
 - With `beginTransaction()` in `setUp()` nothing is ever committed and the work is never done. Use the bundle above, or give the tested class an `AfterCommitInterface` that runs the work at once.
+
+## Cache of public pages
+
+A public page can take its data from a cache that has to be dropped after an edit. Deleting the entries is not enough: a request that read before the edit stores its old data after it, and nobody deletes that anymore. Here every key contains a random generation. An edit retires it, and a request keeps the one it started with, so what it stores late is never read again.
+
+```yaml
+# config/packages/symfony_core.yaml
+symfony_core:
+    public_page_cache: true # or with options:
+    # public_page_cache:
+    #     pool: cache.app
+    #     lifetime: 86400 # seconds
+```
+
+It needs `symfony/cache` and is off by default, no service or listener is registered then.
+
+```php
+use Pierotto\SymfonyCore\Domain\Cache\InvalidatesPublicCacheInterface;
+use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageCache;
+
+interface ProductInterface extends InvalidatesPublicCacheInterface
+{
+}
+
+final readonly class ProductPageProvider
+{
+    public function __construct(private PublicPageCache $publicPageCache, private ProductPageFetcher $productPageFetcher)
+    {
+    }
+
+    public function get(string $slug): ProductPage
+    {
+        return $this->publicPageCache->get('product.' . $slug, fn (): ProductPage => $this->productPageFetcher->fetch($slug));
+    }
+}
+```
+
+- **An entry** may contain anything, also a part of the URL. When the function throws, nothing is stored. Store plain data, not entities, and do not read it in a request that changed an entity and did not save it.
+- **An edit.** A `flush()` that adds, changes or deletes an entity with `InvalidatesPublicCacheInterface`, or changes only its collection, drops the whole cache. A query written in DQL or SQL does not, call `PublicCacheInvalidatorInterface::invalidate()` after it.
+- **A request** gets its generation before the router, which may already load the entity of the page. A listener that loads content needs a priority below 160. A command or a message handler that fills the cache calls `holdGeneration()` first, before it loads any entity.
+- **After its own edit** a process works with a generation nobody else sees, because its entities may be older than an edit made elsewhere. It ends with the next request or message. A command that edits the content therefore cannot fill the cache for visitors.
+- **The pool** must be shared by all processes and servers. APCu, an array or a chain that contains them would keep the old generation in the others. The generation is read in every request, also in one that does not use the cache, so set a short timeout of the connection.
+- **Old entries** are not deleted by an edit, they only expire. A pool in files deletes them only with `cache:pool:prune`, run it regularly.
+- **After a deploy** the cache may hold objects of a class that has changed meanwhile. When the shape of the stored data changes, change the name of the entry too, such as `product.v2.`. After a migration that changed the content drop the cache, `cache.app` is the configured pool:
+
+```bash
+bin/console cache:pool:delete cache.app public_page_cache.generation
+```
+
+### In a transaction
+
+A `flush()` inside a transaction is not a commit yet. The cache dropped at that moment is filled again with the old data, so hold it until the whole transaction is over:
+
+```php
+use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
+
+$this->publicCacheInvalidator->holdWhile(fn () => $this->transaction->run($work, $product));
+```
+
+- `holdWhile()` goes around the transaction, not inside it. It returns the result of the work and drops the cache only when the work changed public content.
+- The middleware `doctrine_transaction` of Messenger commits only after the handler, where a hold cannot help: use a transaction in the handler instead.
+- A `flush()` called in a Doctrine event such as `postPersist` runs inside the transaction of the outer `flush()`, so that one needs a hold too.
+- A hold inside a hold leaves the cache to the outermost one.
+- Do not read through the cache inside the work. It still returns the data from before the edit, and what it stores is visible to others before the commit.
+- When the work fails, its exception goes on, even if the cache could not be dropped either.
+
+### When the cache cannot be dropped
+
+`PublicCacheNotDroppedException` is thrown by `holdWhile()`, or by a `flush()` without a transaction. The change is saved, do not repeat it. The pages may show the old data for up to `$exception->lifetime` seconds. The usual cause is a cache server that does not respond, or a command run by a user who may not write to the directory of the cache. Saving the same content again changes nothing and drops nothing, delete the generation with the command above.
+
+- When a `flush()` throws it, all entities are detached: load them again before you continue.
+- In a message handler catch it, otherwise Messenger repeats the work that is already saved.
+- Put `holdWhile()` around a whole [batch](#batch). Otherwise every record drops the cache, and a saved one counts as failed when that is not possible. The pages stay old until the batch ends, or until they expire when the process dies in the middle. A failed drop at the end replaces the result of the batch, so keep the result in a variable set inside the hold.
+
+It is always logged as an error, also when failed work replaces it with its own exception. In a transaction without `holdWhile()` the exception comes out of the inner `flush()` and rolls the transaction back, its message is not true then.
 
 ## Repository
 
