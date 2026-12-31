@@ -69,7 +69,8 @@ final class PublicPageCacheKernel extends TestKernel
         $container->extension('symfony_core', ['public_page_cache' => $this->config]);
         $container->services()->set('logger', RecordingLogger::class)->public();
         $container->services()->set(self::POOL, BreakablePool::class)->public();
-        $container->services()->set(PostFlushRecorder::class)->public()
+        $container->services()->set(FlushHook::class)->public()
+            ->tag('doctrine.event_listener', ['event' => Events::onFlush])
             ->tag('doctrine.event_listener', ['event' => Events::postFlush]);
         $container->services()->get('kernel')
             ->tag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onRequest', 'priority' => 159]);

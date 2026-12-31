@@ -10,6 +10,7 @@ use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
 use Pierotto\SymfonyCore\Infrastructure\Cache\PublicCacheInvalidator;
 use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageCache;
 use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageGenerationListener;
+use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheFailureListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheListener;
 use Pierotto\SymfonyCore\SymfonyCoreBundle;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -26,7 +27,7 @@ final class PublicPageCacheConfigurationTest extends TestCase
     {
         $container = $this->load($config);
 
-        foreach ([PublicPageCache::class, PublicCacheInvalidator::class, PublicCacheInvalidatorInterface::class, PublicPageGenerationListener::class, PublicCacheListener::class] as $id) {
+        foreach ([PublicPageCache::class, PublicCacheInvalidator::class, PublicCacheInvalidatorInterface::class, PublicPageGenerationListener::class, PublicCacheListener::class, PublicCacheFailureListener::class] as $id) {
             self::assertFalse($container->has($id), $id);
             self::assertTrue($this->load(['public_page_cache' => true])->has($id), $id);
         }

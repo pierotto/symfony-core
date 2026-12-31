@@ -9,6 +9,14 @@ use Pierotto\SymfonyCore\Domain\Exception\PublicCacheNotDroppedException;
 interface PublicCacheInvalidatorInterface
 {
     /**
+     * Drops the cache now, or at the end of the outermost `holdWhile()`. Only a change that no flush of
+     * a marked entity makes needs it, such as a query.
+     *
+     * @throws PublicCacheNotDroppedException
+     */
+    public function invalidate(): void;
+
+    /**
      * Runs work that saves inside a transaction and drops the cache only once it is over. The work has to
      * contain the whole transaction: dropped before the commit, the cache is filled again with the old data
      * and nothing drops it after that.

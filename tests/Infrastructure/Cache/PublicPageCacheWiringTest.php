@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Pierotto\SymfonyCore\Tests\Infrastructure\Cache;
 
+use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Pierotto\SymfonyCore\Domain\Cache\PublicCacheInvalidatorInterface;
 use Pierotto\SymfonyCore\Domain\Exception\PublicCacheNotDroppedException;
 use Pierotto\SymfonyCore\Domain\Transaction\TransactionInterface;
 use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageCache;
+use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheListener;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\BreakablePool;
+use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\FlushHook;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\InternalNote;
-use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\PostFlushRecorder;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\PublicPage;
 use Pierotto\SymfonyCore\Tests\Infrastructure\Cache\Fixture\PublicPageCacheKernel;
 use Pierotto\SymfonyCore\Tests\RecordingLogger;
@@ -34,6 +39,8 @@ final class PublicPageCacheWiringTest extends KernelTestCase
 
     private BreakablePool $pool;
 
+    private FlushHook $flushHook;
+
     private PublicPage $page;
 
     protected function setUp(): void
@@ -45,6 +52,7 @@ final class PublicPageCacheWiringTest extends KernelTestCase
         $this->invalidator = $this->service('test.public_cache_invalidator', PublicCacheInvalidatorInterface::class);
         $this->transaction = $this->service('test.transaction', TransactionInterface::class);
         $this->pool = $this->service(PublicPageCacheKernel::POOL, BreakablePool::class);
+        $this->flushHook = $this->service(FlushHook::class, FlushHook::class);
 
         new SchemaTool($this->entityManager)->createSchema([
             $this->entityManager->getClassMetadata(PublicPage::class),
@@ -138,18 +146,95 @@ final class PublicPageCacheWiringTest extends KernelTestCase
     public function testAFailedDropAfterAFlushStopsNoOtherListener(): void
     {
         $this->pool->isBroken = true;
-        $recorder = $this->service(PostFlushRecorder::class, PostFlushRecorder::class);
-        $calls = $recorder->calls;
+        $calls = 0;
+        $this->flushHook->postFlush = static function () use (&$calls): void {
+            ++$calls;
+        };
         $this->page->title = 'Changed';
 
-        try {
-            $this->entityManager->flush();
-            self::fail('The failure was not reported.');
-        } catch (PublicCacheNotDroppedException) {
-        }
+        $this->flushWithAFailedDrop();
 
         self::assertSame('Changed', $this->storedTitle());
-        self::assertSame($calls + 1, $recorder->calls);
+        self::assertSame(1, $calls);
+    }
+
+    public function testAFlushAfterAFailedDropKeepsAReplacedCollection(): void
+    {
+        $this->pool->isBroken = true;
+        $note = new InternalNote();
+        $this->entityManager->persist($note);
+        $this->page->notes->clear();
+        $this->page->notes->add($note);
+        $this->flushWithAFailedDrop();
+        $this->pool->isBroken = false;
+
+        $this->entityManager->persist(new InternalNote());
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+
+        $page = $this->entityManager->find(PublicPage::class, $this->page->id);
+        self::assertSame([$note->id], $page?->notes->map(static fn (InternalNote $stored): ?int => $stored->id)->getValues());
+    }
+
+    public function testAFailureOfAnotherListenerDoesNotKeepTheCache(): void
+    {
+        $failure = new \RuntimeException('The broker is down.');
+        $this->flushHook->postFlush = static fn () => throw $failure;
+        $this->page->title = 'Changed';
+
+        self::assertSame($failure, $this->failureOfFlush());
+        self::assertSame('Changed', $this->storedTitle());
+        self::assertTrue($this->isDropped());
+    }
+
+    public function testAChangeMadeByAnotherListenerDropsTheCache(): void
+    {
+        $this->flushHook->onFlush = function (): void {
+            $this->page->title = 'Changed';
+            $this->entityManager->getUnitOfWork()->recomputeSingleEntityChangeSet($this->entityManager->getClassMetadata(PublicPage::class), $this->page);
+        };
+        $this->entityManager->persist(new InternalNote());
+        $this->entityManager->flush();
+
+        self::assertSame('Changed', $this->storedTitle());
+        self::assertTrue($this->isDropped());
+    }
+
+    public function testAFlushOfAnotherEntityManagerInTheMiddleDoesNotLoseTheDrop(): void
+    {
+        $listener = new PublicCacheListener($this->invalidator);
+        $other = new EntityManager($this->entityManager->getConnection(), $this->entityManager->getConfiguration());
+        $this->entityManager->persist(new PublicPage());
+
+        $listener->onFlush(new OnFlushEventArgs($this->entityManager));
+        $listener->onFlush(new OnFlushEventArgs($other));
+        $listener->postFlush();
+
+        self::assertTrue($this->isDropped());
+    }
+
+    #[DataProvider('statesOfThePool')]
+    public function testAFailedFlushDropsTheCacheAndKeepsItsError(bool $isBroken): void
+    {
+        $this->pool->isBroken = $isBroken;
+        $this->entityManager->getConnection()->executeStatement('ALTER TABLE PublicPage RENAME TO Missing');
+        $this->page->title = 'Changed';
+
+        self::assertInstanceOf(TableNotFoundException::class, $this->failureOfFlush());
+        self::assertSame(!$isBroken, $this->isDropped());
+        self::assertSame($isBroken ? ['error'] : [], $this->service('logger', RecordingLogger::class)->exceptionLevels);
+
+        $this->service('doctrine', ManagerRegistry::class)->resetManager();
+        self::assertNull($this->failureOfFlush());
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function statesOfThePool(): iterable
+    {
+        yield 'the pool works' => [false];
+        yield 'the pool is broken too' => [true];
     }
 
     public function testTheGenerationIsHeldBeforeAnythingReadsForTheRequest(): void
@@ -195,6 +280,22 @@ final class PublicPageCacheWiringTest extends KernelTestCase
     protected static function createKernel(array $options = []): KernelInterface
     {
         return new PublicPageCacheKernel();
+    }
+
+    private function flushWithAFailedDrop(): void
+    {
+        self::assertInstanceOf(PublicCacheNotDroppedException::class, $this->failureOfFlush());
+    }
+
+    private function failureOfFlush(): ?\Throwable
+    {
+        try {
+            $this->entityManager->flush();
+        } catch (\Throwable $exception) {
+            return $exception;
+        }
+
+        return null;
     }
 
     private function request(string $uri): string

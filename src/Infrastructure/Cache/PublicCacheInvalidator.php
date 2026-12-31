@@ -17,11 +17,6 @@ final class PublicCacheInvalidator implements PublicCacheInvalidatorInterface
     {
     }
 
-    /**
-     * Drops the cache now, or at the end of the outermost `holdWhile()`.
-     *
-     * @throws PublicCacheNotDroppedException
-     */
     public function invalidate(): void
     {
         if ($this->holds > 0) {

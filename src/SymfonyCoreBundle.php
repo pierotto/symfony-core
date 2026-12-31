@@ -17,6 +17,7 @@ use Pierotto\SymfonyCore\Infrastructure\Cache\PublicPageGenerationListener;
 use Pierotto\SymfonyCore\Infrastructure\Clock\SystemClock;
 use Pierotto\SymfonyCore\Infrastructure\Mailer\SmtpTimeoutPass;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Batch\DoctrineBatch;
+use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheFailureListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\PublicCacheListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\EventListener\TimestampListener;
 use Pierotto\SymfonyCore\Infrastructure\Orm\Transaction\DoctrineAfterCommit;
@@ -181,9 +182,12 @@ final class SymfonyCoreBundle extends AbstractBundle
             ->set(PublicPageGenerationListener::class)->args([service(PublicPageCache::class)])
                 // Before the router, which may already load the entity of the page.
                 ->tag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onRequest', 'priority' => 160])
-            ->set(PublicCacheListener::class)->args([service(PublicCacheInvalidator::class)])
-                ->tag('doctrine.event_listener', ['event' => Events::onFlush])
-                // Last, because its exception stops the listeners after it although the change is saved.
+            ->set(PublicCacheListener::class)->args([service(PublicCacheInvalidatorInterface::class)])
+                // Last, other listeners may still change what is being saved.
+                ->tag('doctrine.event_listener', ['event' => Events::onFlush, 'priority' => -1024])
+                ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => 1024])
+                ->tag('doctrine.event_listener', ['event' => Events::onClear])
+            ->set(PublicCacheFailureListener::class)->args([service(PublicCacheListener::class)])
                 ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => -1024]);
     }
 
