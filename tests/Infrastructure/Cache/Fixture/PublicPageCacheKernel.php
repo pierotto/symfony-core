@@ -20,6 +20,7 @@ use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 final class PublicPageCacheKernel extends TestKernel
 {
     public const string POOL = 'test.pool';
+    public const string EARLY_HOOK = 'test.early_flush_hook';
 
     public ?\Closure $beforeRouter = null;
 
@@ -72,6 +73,8 @@ final class PublicPageCacheKernel extends TestKernel
         $container->services()->set(FlushHook::class)->public()
             ->tag('doctrine.event_listener', ['event' => Events::onFlush, 'priority' => -1])
             ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => -1]);
+        $container->services()->set(self::EARLY_HOOK, FlushHook::class)->public()
+            ->tag('doctrine.event_listener', ['event' => Events::postFlush, 'priority' => 1]);
         $container->services()->get('kernel')
             ->tag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onRequest', 'priority' => 159]);
 

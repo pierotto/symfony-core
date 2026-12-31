@@ -917,6 +917,7 @@ $this->publicCacheInvalidator->holdWhile(fn () => $this->transaction->run($work,
 
 - `holdWhile()` goes around the transaction, not inside it. It returns the result of the work and drops the cache only when the work changed public content.
 - The middleware `doctrine_transaction` of Messenger commits only after the handler, where a hold cannot help: use a transaction in the handler instead.
+- A `flush()` called in a Doctrine event such as `postPersist` runs inside the transaction of the outer `flush()`, so that one needs a hold too.
 - A hold inside a hold leaves the cache to the outermost one.
 - Do not read through the cache inside the work. It still returns the data from before the edit, and what it stores is visible to others before the commit.
 - When the work fails, its exception goes on, even if the cache could not be dropped either.

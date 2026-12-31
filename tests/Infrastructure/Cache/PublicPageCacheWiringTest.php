@@ -179,7 +179,7 @@ final class PublicPageCacheWiringTest extends KernelTestCase
     public function testAFailureOfAnotherListenerDoesNotKeepTheCache(): void
     {
         $failure = new \RuntimeException('The broker is down.');
-        $this->flushHook->postFlush = static fn () => throw $failure;
+        $this->service(PublicPageCacheKernel::EARLY_HOOK, FlushHook::class)->postFlush = static fn () => throw $failure;
         $this->page->title = 'Changed';
 
         self::assertSame($failure, $this->failureOfFlush());
@@ -232,6 +232,7 @@ final class PublicPageCacheWiringTest extends KernelTestCase
         $this->flushHook->postFlush = function () use ($other): void {
             $this->flushHook->postFlush = null;
             $other->flush();
+            $other->clear();
         };
         $this->page->title = 'Changed';
 
